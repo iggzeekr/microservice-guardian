@@ -23,7 +23,92 @@ final class Verify {
             "import", "package", "this", "super", "await", "catch", "do", "try");
     static final Pattern MAPPING_ANN = Pattern.compile("@(?:\\w+Mapping|\\w+Exchange|FeignClient)\\b");
 
-    record Hit(String loc, String kind, String text) {}
+    record Hit(String file, int line, String kind, String text) {
+        String loc() { return file + ":" + line; }
+    }
+
+    /** One scanned text file; the lexical classification is computed on first use. */
+    static final class Source {
+        final String rel, lowerName, text;
+        final boolean javaLike;
+        private byte[] kinds;
+        private String code;
+        private int[] starts;
+
+        Source(String rel, String lowerName, String text) {
+            this.rel = rel;
+            this.lowerName = lowerName;
+            this.text = text;
+            this.javaLike = javaLike(lowerName);
+        }
+
+        byte[] kinds() {
+            if (kinds == null) kinds = javaLike ? Lexer.classify(text) : Lexer.classifyConfig(text, lowerName);
+            return kinds;
+        }
+
+        String code() {
+            if (code == null) code = Lexer.stripComments(text, kinds());
+            return code;
+        }
+
+        int[] starts() {
+            if (starts == null) starts = Lexer.lineStarts(text);
+            return starts;
+        }
+    }
+
+    /** Every wanted file of a scan, read once, so many literals can be checked without re-reading the tree. */
+    static final class Corpus {
+        final List<Source> sources = new ArrayList<>();
+        int scanned, skipped;
+        boolean capped;
+
+        boolean hasJava() {
+            for (Source s : sources) if (s.lowerName.endsWith(".java") || s.lowerName.endsWith(".kt")) return true;
+            return false;
+        }
+
+        static Corpus load(Path root, Charset fallback, long deadlineNanos) throws IOException {
+            Corpus c = new Corpus();
+            TextFiles.Scan scan = TextFiles.scan(root, Verify::wanted, true, MAX_FILES);
+            c.capped = scan.capped();
+            for (Path p : scan.files()) {
+                if (deadlineNanos > 0 && System.nanoTime() > deadlineNanos) { c.capped = true; break; }
+                long size;
+                try { size = Files.size(p); } catch (IOException e) { c.skipped++; continue; }
+                if (size > MAX_BYTES) { c.skipped++; continue; }
+                String text;
+                try { text = TextFiles.readAll(p, fallback); } catch (IOException e) { c.skipped++; continue; }
+                c.scanned++;
+                c.sources.add(new Source(TextFiles.rel(root, p), p.getFileName().toString().toLowerCase(Locale.ROOT), text));
+            }
+            return c;
+        }
+    }
+
+    /** The outcome of looking up one literal. */
+    static final class Result {
+        final String needle;
+        final List<Hit> hits = new ArrayList<>();
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        String verdict;
+        int scanned, skipped;
+        boolean capped;
+
+        Result(String needle) {
+            this.needle = needle;
+            for (String k : KINDS) counts.put(k, 0);
+        }
+
+        int count(String kind) { return counts.getOrDefault(kind, 0); }
+
+        List<Hit> of(String kind) {
+            List<Hit> r = new ArrayList<>();
+            for (Hit h : hits) if (h.kind().equals(kind)) r.add(h);
+            return r;
+        }
+    }
 
     private Verify() {}
 
@@ -37,7 +122,7 @@ final class Verify {
         return n.endsWith(".java") || n.endsWith(".kt") || n.endsWith(".kts") || n.endsWith(".groovy") || n.endsWith(".gradle");
     }
 
-    static int run(Path root, String needle, Charset fallback, boolean json, PrintStream out) throws IOException {
+    static Result analyze(Corpus corpus, String needle) {
         if (needle.isBlank() || needle.length() > 300) throw new IllegalArgumentException("literal must be 1..300 characters");
         boolean ident = needle.matches("[A-Za-z_$][\\w$]*");
         String q = Pattern.quote(needle);
@@ -46,24 +131,15 @@ final class Verify {
                 + "(?:<[^>]*>\\s+)?(?:fun\\s+(?:<[^>]*>\\s*)?|[\\w$.]+(?:<.*>)?(?:\\[\\])*\\s+)" + q + "\\s*\\(");
         Pattern fieldDecl = Pattern.compile("^\\s*(?:@\\w+(?:\\([^)]*\\))?\\s+)*(?:(?:public|protected|private|static|final|volatile|transient|const|lateinit|override)\\s+)*"
                 + "(?:(?:val|var)\\s+|[\\w$.]+(?:<.*>)?(?:\\[\\])*\\s+)" + q + "\\s*(?:=|;|:|,|\\))");
-
-        TextFiles.Scan scan = TextFiles.scan(root, Verify::wanted, true, MAX_FILES);
-        List<Hit> hits = new ArrayList<>();
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (String k : KINDS) counts.put(k, 0);
-        int scanned = 0, skipped = 0;
-        for (Path p : scan.files()) {
-            if (Files.size(p) > MAX_BYTES) { skipped++; continue; }
-            String text;
-            try { text = TextFiles.readAll(p, fallback); } catch (IOException e) { skipped++; continue; }
-            scanned++;
-            String rel = TextFiles.rel(root, p);
+        Result r = new Result(needle);
+        r.scanned = corpus.scanned;
+        r.skipped = corpus.skipped;
+        for (Source src : corpus.sources) {
+            String text = src.text;
             if (text.indexOf(needle) < 0) continue;
-            String lower = p.getFileName().toString().toLowerCase(Locale.ROOT);
-            boolean jl = javaLike(lower);
-            byte[] kinds = jl ? Lexer.classify(text) : Lexer.classifyConfig(text, lower);
-            String code = Lexer.stripComments(text, kinds);
-            int[] starts = Lexer.lineStarts(text);
+            byte[] kinds = src.kinds();
+            String code = src.code();
+            int[] starts = src.starts();
             int from = 0, idx;
             while ((idx = text.indexOf(needle, from)) >= 0) {
                 int line = Lexer.lineOf(starts, idx);
@@ -75,7 +151,7 @@ final class Verify {
                         || (idx + needle.length() < text.length() && Character.isJavaIdentifierPart(text.charAt(idx + needle.length()))));
                 if (kinds[idx] == Lexer.COMMENT) kind = "COMMENT";
                 else if (partial) kind = "PARTIAL";
-                else if (!jl) kind = "CONFIG";
+                else if (!src.javaLike) kind = "CONFIG";
                 else if (kinds[idx] == Lexer.STRING) kind = MAPPING_ANN.matcher(codeLine).find() ? "MAPPING" : "STRING";
                 else {
                     String t = codeLine.strip();
@@ -85,33 +161,37 @@ final class Verify {
                             && (typeDecl.matcher(codeLine).find() || methodDecl.matcher(codeLine).find() || fieldDecl.matcher(codeLine).find())) kind = "DECLARATION";
                     else kind = "CODE";
                 }
-                counts.merge(kind, 1, Integer::sum);
-                hits.add(new Hit(rel + ":" + line, kind, Redactor.shorten(lineText.strip(), 300)));
+                r.counts.merge(kind, 1, Integer::sum);
+                r.hits.add(new Hit(src.rel, line, kind, Redactor.shorten(lineText.strip(), 300)));
             }
         }
-        hits.sort(Comparator.comparingInt(h -> KINDS.indexOf(h.kind())));
-        int total = hits.size();
-        String verdict;
-        if (counts.get("DECLARATION") > 0) verdict = "DECLARED";
-        else if (counts.get("MAPPING") > 0) verdict = "FOUND_IN_MAPPING_ANNOTATION";
-        else if (counts.get("CODE") + counts.get("IMPORT") > 0) verdict = "REFERENCED_NO_DECLARATION_IN_SCAN";
-        else if (counts.get("CONFIG") > 0) verdict = "FOUND_IN_CONFIG";
-        else if (counts.get("STRING") + counts.get("COMMENT") > 0) verdict = "ONLY_IN_STRINGS_OR_COMMENTS";
-        else if (counts.get("PARTIAL") > 0) verdict = "ONLY_PARTIAL_IDENTIFIER_MATCHES";
-        else verdict = "NOT_FOUND_IN_SCAN";
-        boolean capped = scan.capped() || total > MAX_PRINT;
+        r.hits.sort(Comparator.comparingInt(h -> KINDS.indexOf(h.kind())));
+        if (r.count("DECLARATION") > 0) r.verdict = "DECLARED";
+        else if (r.count("MAPPING") > 0) r.verdict = "FOUND_IN_MAPPING_ANNOTATION";
+        else if (r.count("CODE") + r.count("IMPORT") > 0) r.verdict = "REFERENCED_NO_DECLARATION_IN_SCAN";
+        else if (r.count("CONFIG") > 0) r.verdict = "FOUND_IN_CONFIG";
+        else if (r.count("STRING") + r.count("COMMENT") > 0) r.verdict = "ONLY_IN_STRINGS_OR_COMMENTS";
+        else if (r.count("PARTIAL") > 0) r.verdict = "ONLY_PARTIAL_IDENTIFIER_MATCHES";
+        else r.verdict = "NOT_FOUND_IN_SCAN";
+        r.capped = corpus.capped || r.hits.size() > MAX_PRINT;
+        return r;
+    }
 
+    static int run(Path root, String needle, Charset fallback, boolean json, PrintStream out) throws IOException {
+        if (needle.isBlank() || needle.length() > 300) throw new IllegalArgumentException("literal must be 1..300 characters");
+        Result r = analyze(Corpus.load(root, fallback, 0), needle);
+        int total = r.hits.size();
         if (json) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("engine", "microservice-guardian " + Guardian.VERSION);
             m.put("kind", "literal-verification");
-            m.put("verdict", verdict);
-            m.put("counts", counts);
-            m.put("scanned", scanned);
-            m.put("skipped", skipped);
-            m.put("capped", capped);
+            m.put("verdict", r.verdict);
+            m.put("counts", r.counts);
+            m.put("scanned", r.scanned);
+            m.put("skipped", r.skipped);
+            m.put("capped", r.capped);
             List<Object> hl = new ArrayList<>();
-            for (Hit h : hits.subList(0, Math.min(MAX_PRINT, total))) {
+            for (Hit h : r.hits.subList(0, Math.min(MAX_PRINT, total))) {
                 Map<String, Object> x = new LinkedHashMap<>();
                 x.put("location", h.loc());
                 x.put("kind", h.kind());
@@ -124,9 +204,9 @@ final class Verify {
             return 0;
         }
         out.printf("%s | matches=%d declarations=%d mapping=%d code=%d imports=%d config=%d strings=%d comments=%d partial=%d scanned=%d skipped=%d capped=%s%n",
-                verdict, total, counts.get("DECLARATION"), counts.get("MAPPING"), counts.get("CODE"), counts.get("IMPORT"), counts.get("CONFIG"),
-                counts.get("STRING"), counts.get("COMMENT"), counts.get("PARTIAL"), scanned, skipped, capped);
-        for (Hit h : hits.subList(0, Math.min(MAX_PRINT, total))) out.printf("  %-11s %s | %s%n", h.kind(), h.loc(), h.text());
+                r.verdict, total, r.count("DECLARATION"), r.count("MAPPING"), r.count("CODE"), r.count("IMPORT"), r.count("CONFIG"),
+                r.count("STRING"), r.count("COMMENT"), r.count("PARTIAL"), r.scanned, r.skipped, r.capped);
+        for (Hit h : r.hits.subList(0, Math.min(MAX_PRINT, total))) out.printf("  %-11s %s | %s%n", h.kind(), h.loc(), h.text());
         if (total > MAX_PRINT) out.println("  … " + (total - MAX_PRINT) + " more hits not printed");
         out.println(NOTE);
         return 0;

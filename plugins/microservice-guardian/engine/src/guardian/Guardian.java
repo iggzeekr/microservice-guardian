@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.3.0";
+    static final String VERSION = "0.4.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -25,11 +25,15 @@ public final class Guardian {
             "  java -jar guardian.jar endpoints <dir> [--json]",
             "  java -jar guardian.jar contracts <dir> [--json] [--fail-on-mismatch]",
             "  java -jar guardian.jar audit <dir> [--json] [--fail-on high|medium|low]",
-            "  java -jar guardian.jar hook        (Claude Code PreToolUse hook; reads the event JSON on stdin)",
+            "  java -jar guardian.jar claims <dir> [--text-file <file>] [--transcript <session.jsonl|auto>] [--json] [--fail-on contradicted|unverified]",
+            "                                       (reads the text from stdin when --text-file is not given)",
+            "  java -jar guardian.jar tests <dir> [--json] [--fail-on-stale]",
+            "  java -jar guardian.jar evidence <session.jsonl|auto> [--json]",
+            "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
             "  java -jar guardian.jar version");
 
-    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch");
-    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on");
+    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale");
+    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript");
 
     private Guardian() {}
 
@@ -89,9 +93,49 @@ public final class Guardian {
             case "audit":
                 if (pos.size() != 1) throw new IllegalArgumentException("audit needs <dir>");
                 return Audit.run(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), out);
+            case "claims": {
+                if (pos.size() != 1) throw new IllegalArgumentException("claims needs <dir>");
+                String text = opt.containsKey("--text-file") ? TextFiles.readAll(file(opt.get("--text-file")), fallback)
+                        : new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+                Path transcript = opt.containsKey("--transcript") ? transcript(opt.get("--transcript")) : null;
+                return Claims.command(dir(pos.get(0)), text, transcript, fallback, json, opt.get("--fail-on"), out);
+            }
+            case "tests":
+                if (pos.size() != 1) throw new IllegalArgumentException("tests needs <dir>");
+                return TestReports.command(dir(pos.get(0)), json, opt.containsKey("--fail-on-stale"), out);
+            case "evidence":
+                if (pos.size() != 1) throw new IllegalArgumentException("evidence needs <session.jsonl>");
+                return Evidence.command(transcript(pos.get(0)), json, out);
             default:
                 throw new IllegalArgumentException("unknown command " + cmd);
         }
+    }
+
+    /**
+     * A transcript path, or "auto": the most recently written session transcript of the current folder under
+     * ~/.claude/projects (or $CLAUDE_CONFIG_DIR/projects). With several sessions open in one folder "auto" may pick
+     * another session, so hooks, which get the exact path, are the reliable source.
+     */
+    static Path transcript(String s) throws IOException {
+        if (!s.equals("auto")) return file(s);
+        String cfg = System.getenv("CLAUDE_CONFIG_DIR");
+        Path base = (cfg != null && !cfg.isBlank() ? Path.of(cfg) : Path.of(System.getProperty("user.home"), ".claude")).resolve("projects");
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            Path folder = base.resolve(dir.toString().replaceAll("[^A-Za-z0-9]", "-"));
+            if (!Files.isDirectory(folder)) continue;
+            try (var files = Files.list(folder)) {
+                Path newest = files.filter(f -> f.toString().endsWith(".jsonl") && Files.isRegularFile(f))
+                        .max(java.util.Comparator.comparingLong(f -> f.toFile().lastModified())).orElse(null);
+                if (newest != null) return newest;
+            }
+        }
+        throw new IllegalArgumentException("no Claude Code session transcript found for this folder under " + base);
+    }
+
+    private static Path file(String s) {
+        Path p = Path.of(s).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(p)) throw new IllegalArgumentException("file not found: " + s);
+        return p;
     }
 
     private static Path dir(String s) {

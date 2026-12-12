@@ -1,8 +1,8 @@
-# Microservice Guardian v0.3.0
+# Microservice Guardian v0.4.0
 
-A Claude Code plugin for Java / Spring Boot microservices that collects evidence instead of guessing. It extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, verifies claims against the source code, and statically audits Compose, configuration, transactions and the API gateway for deployment and design defects. A hook keeps raw logs out of the conversation.
+An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. It also extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
 
-The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies).
+The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies). It reduces unsupported claims; it does not make hallucination impossible.
 
 ## What it does
 
@@ -11,9 +11,9 @@ The engine is local and read-only: it makes no network calls, writes no files an
 | `/microservice-guardian:diagnose` | Scans logs with secrets masked. Groups events and shows the root cause (the last `Caused by`), the first application stack frame and a cross-service timeline per trace ID. |
 | `/microservice-guardian:contracts` | Compares Feign and `@HttpExchange` clients with the controllers they call: HTTP method, full path (context path, constants, placeholder URLs), request body and required query parameters. |
 | `/microservice-guardian:audit` | Statically audits the system: Compose services without a Dockerfile, localhost settings that do not work in a container, hard-coded hosts, plain-text secrets in configuration, remote calls and message publishing inside `@Transactional`, sensitive endpoints the gateway exposes without a role check, and ports that bypass the gateway. |
-| `/microservice-guardian:verify` | Verifies claims about classes, methods, endpoints, config keys and test results. Classifies every match as declaration, code, mapping, config, string, comment or partial match. |
+| `/microservice-guardian:verify` | Checks a draft answer's claims (`claims`), test and build results (`evidence`, `tests`) and single literals (`verify`): SUPPORTED, CONTRADICTED or UNVERIFIED, with `file:line` or the command and exit code as evidence. |
 | `/microservice-guardian:review` | Reviews changes that span several repositories, together with the contract check and the audit. |
-| Hook | Blocks reading `.log` / `.jsonl` files and `logs/` folders with `Read`, `Grep`, `Bash` and `PowerShell`, and suggests the masking engine instead. |
+| Hooks | PreToolUse: blocks raw reads of `.log` / `.jsonl` files and `logs/` folders. PostToolUse: after a test or build command, adds its verdict (exit code, counts, masked exit codes, failing tests). Stop: sends an answer back once when it claims passing tests without a fresh run, or names code, lines or output that do not exist. |
 | Agents | `log-analyst`, `java-reviewer`, `evidence-auditor` (read-only). |
 
 ## Installation
@@ -52,9 +52,43 @@ java -jar engine/guardian.jar contracts examples/contracts-demo
 java -jar engine/guardian.jar endpoints examples/contracts-demo
 java -jar engine/guardian.jar verify examples/contracts-demo InventoryClient
 java -jar engine/guardian.jar audit examples/audit-demo
+java -jar engine/guardian.jar claims examples/contracts-demo --text-file draft.md [--transcript <session.jsonl>|auto]
+java -jar engine/guardian.jar tests <project> [--fail-on-stale]
+java -jar engine/guardian.jar evidence <session.jsonl>|auto
 ```
 
-Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch` exits with 1 when a mismatch is found, and `audit --fail-on high` exits with 1 when a HIGH finding is found, so both can gate CI. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
+Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch`, `audit --fail-on high`, `claims --fail-on contradicted|unverified`, `tests` (on failures) and `tests --fail-on-stale` exit with 1, so they can gate CI. `claims` reads the text from stdin when `--text-file` is not given. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
+
+## Claim verification (`claims`)
+
+The text is split into sentences; negated ("not", "there is no", "değil"), hypothetical ("should", "if", "geçmeli") and proposal ("add", "create", "use", "ekle") sentences are skipped, so plans and suggestions are not treated as claims. English and Turkish phrasing is recognised. Each claim is checked deterministically:
+
+| Claim | SUPPORTED when | CONTRADICTED when | UNVERIFIED when |
+|---|---|---|---|
+| TEST_RESULT ("all tests pass", "33/33 tests pass", "tüm testler geçti") | the latest test command passed, nothing was edited after it, and claimed counts match | the latest run failed, ran zero tests, or the counts differ | no test ran; code was edited after the run; a filtered run is claimed as "all tests"; the exit code was masked |
+| BUILD_RESULT | the latest build/test command passed | it failed | no build ran |
+| QUOTED_OUTPUT (`Tests run: …`, `Ran N tests`, pytest/Gradle summaries) | the text appears in a tool result or in what the user pasted | it appears nowhere | some output was stored outside the transcript |
+| FILE_LOCATION (`Foo.java:42`) | the file exists and has that line | the line is past the end, or a source file does not exist | non-source file not found |
+| TYPE (`` `OrderService` ``) | declared in the scan | a project-style name (…Service, …Controller, …Client) is declared nowhere | JDK or library type |
+| MEMBER (`` `Type.method()` ``) | the method is declared in the type's file (record components count) | the type is declared but no such method exists anywhere | declared in another type (inheritance), Lombok, library supertype |
+| ENDPOINT (`PUT /inv/items/{sku}`) | a controller maps that method and path | the path exists only with other methods; no endpoint matches (not blocking) | only a prefix differs (gateway?) |
+| CONFIG_KEY (`` `server.port` ``) | set in properties/YAML (nested YAML, relaxed binding) | – | not set (defaults, env vars, profiles are not evaluated) |
+| DEPENDENCY (`` `group:artifact` ``) | declared in a build file | – | not declared directly (transitive is not resolved) |
+
+Without `--transcript`, test claims are checked against the JUnit XML reports. Without a Maven/Gradle project in the folder, repository claims stay UNVERIFIED.
+
+## Test and build verification (`tests`, `evidence`)
+
+`evidence` reads the session transcript Claude Code already keeps (nothing is written; the model cannot edit it) and pairs every tool call with its result. Test and build commands (Maven, Gradle, npm/yarn/pnpm, jest/vitest, pytest/unittest, go, cargo, dotnet, javac, build scripts) are recognised by the program they run, not by words in their arguments. Each run gets a verdict:
+
+- **PASSED**: exit code 0 and no failures in the output. Behind a pipe or `;`, only when the output has a complete summary (`BUILD SUCCESS`, unittest `OK`, a pytest/jest summary).
+- **FAILED**: non-zero exit, failures/errors in the summary, `BUILD FAILURE` or a compiler error, even if the exit code was 0 because of a pipe. A non-zero exit with a clean test summary is still FAILED (another module or step failed).
+- **NO_TESTS_RUN**: the runner reported zero tests.
+- **INCONCLUSIVE**: background runs, interrupted runs, or masked exit codes without a summary.
+
+Notes mark focused runs (`-Dtest=`, `--tests`, `-k`, `::`), build-only runs (`-DskipTests`) and the edits made after each run (documentation edits do not make a run stale). Edits made by shell commands are not seen.
+
+`tests` reads Surefire, Failsafe and Gradle JUnit XML reports per module (parser hardened: no DTDs, no external entities) and reports FAILED (with failing test names, messages masked), NO_TESTS_RUN, STALE (a source or build file is newer than the oldest report) or PASSED_AT_REPORT_TIME, plus the git revision read from `.git` without running git.
 
 ## Log analysis
 
@@ -95,9 +129,15 @@ Gateway routes are read from the short and long YAML forms and from `.properties
 
 **Not covered:** profiles that Compose does not activate, `env_file` contents, Kubernetes manifests, Config Server and Vault values, path-level Spring Security rules, remote calls made through helper beans, and routes defined with the Java DSL (`RouteLocatorBuilder`).
 
-## Hook
+## Hooks
 
-Blocks raw log reads and suggests the masking engine's command instead. It never blocks a tool on malformed input. It adds JVM start-up time (measured at 0.2–0.5 s) to every `Read`, `Grep`, `Bash` and `PowerShell` call. If you really need raw access, start Claude Code with the environment variable `GUARDIAN_ALLOW_RAW_LOGS=1`.
+All hooks run the same `guardian.jar hook` command, which dispatches on `hook_event_name`, and every hook fails open: malformed input never blocks a tool or an answer.
+
+- **PreToolUse** (`Read|Grep|Bash|PowerShell`): blocks raw log reads and suggests the masking engine's command instead. `GUARDIAN_ALLOW_RAW_LOGS=1` disables it.
+- **PostToolUse** (`Bash|PowerShell`): silent unless the command was a test or build run; then it adds one short verdict line for Claude (for example `FAILED (exit 1; tests run 5, failures 1, …) Failing: PaymentTests.refundsTwice`). `GUARDIAN_POST_MODE=off` disables it.
+- **Stop**: extracts the claims from the final answer and checks them against the transcript and the project (time budget 8 s). If a claim is CONTRADICTED with high confidence, or a test/build success has no fresh passing run, the answer is sent back once with the reasons (`decision: block`). When Claude Code is already continuing because of a stop hook (`stop_hook_active`), it never blocks again and only shows the remaining problems to the user, so it cannot loop. `GUARDIAN_STOP_MODE=warn` only shows them, `off` disables it.
+
+Cost: each hook call starts a JVM. Measured on the development machine (Windows 11, JDK 17, average of 5 runs): PreToolUse ≈ 0.44 s, PostToolUse ≈ 0.45–0.47 s, Stop ≈ 0.69 s over a 2.5 MB transcript and a four-module project. A Bash/PowerShell call runs both PreToolUse and PostToolUse, so it costs about 0.9 s extra; set `GUARDIAN_POST_MODE=off` if that matters more than test verdicts. Only blocking findings are sent back to the model, so the hooks add no tokens when the answer is backed by evidence.
 
 ## Working with other plugins
 
@@ -108,16 +148,19 @@ Blocks raw log reads and suggests the masking engine's command instead. It never
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File engine\build.ps1
-python engine\tests\test_engine.py
+python -m unittest discover -s engine\tests -p "test_*.py"
 ```
 
-On Linux/macOS: `sh engine/build.sh`. The tests need Python 3, which is only required for testing. `engine/tests/test-results.txt` records the last test run.
+On Linux/macOS (and Git Bash): `sh engine/build.sh`. The tests need Python 3, which is only required for testing. `engine/tests/test-results.txt` records the last test run.
 
 ## Limits
 
-- The analysis is lexical: no type resolution, overloads or classpath.
+- The analysis is lexical: no type resolution, overloads or classpath (semantic analysis is planned for v0.5.0).
+- Claim extraction is pattern-based. Claims phrased in unusual ways are missed (false negatives are preferred over blocking honest answers); only high-confidence findings block.
+- Test verdicts come from exit codes and runner summaries in the transcript. Edits made by shell commands, and test runs in other terminals, are not seen. `--transcript auto` picks the newest transcript of the folder, which can be another session when several are open there.
+- Report staleness uses file modification times; a checkout or copy can reset them.
 - Default caps: up to 500 log files, 200 MiB and 2 million lines per file, and 20,000 traces; up to 5,000 Java files for source scans. Results that hit a cap are marked `capped=true`.
-- The skills and agents encourage evidence discipline, but they are not a firewall that fully prevents hallucination. There is no benchmark measuring this yet.
+- The skills, agents and hooks enforce evidence discipline for the claim types above, but they do not prevent every hallucination. There is no benchmark measuring the effect yet (planned for v0.9.0).
 
 ## License
 

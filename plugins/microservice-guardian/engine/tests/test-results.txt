@@ -1,45 +1,73 @@
-python : test_compose_dockerfile_and_localhost (__main__.Audit.test_compose_dockerfile_and_localhost) ... ok
-At line:8 char:1
-+ python engine\tests\test_engine.py 2> "$env:TEMP\tr.txt"; $t=Get-Cont ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (test_compose_do...calhost) ... ok:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-test_compose_list_and_map_forms (__main__.Audit.test_compose_list_and_map_forms) ... ok
-test_expected_findings_exactly (__main__.Audit.test_expected_findings_exactly) ... ok
-test_fail_on_threshold (__main__.Audit.test_fail_on_threshold) ... ok
-test_gateway_exposure (__main__.Audit.test_gateway_exposure) ... ok
-test_hardcoded_host_ignores_comments_and_value_defaults (__main__.Audit.test_hardcoded_host_ignores_comments_and_value_
-defaults) ... ok
-test_properties_routes_and_no_auth (__main__.Audit.test_properties_routes_and_no_auth) ... ok
-test_secrets_masked_and_placeholders_ignored (__main__.Audit.test_secrets_masked_and_placeholders_ignored) ... ok
-test_transactions (__main__.Audit.test_transactions) ... ok
-test_version_and_usage (__main__.Cli.test_version_and_usage) ... ok
-test_demo_project_endpoints (__main__.ContractTests.test_demo_project_endpoints) ... ok
-test_fail_on_mismatch_exit_code (__main__.ContractTests.test_fail_on_mismatch_exit_code) ... ok
-test_statuses (__main__.ContractTests.test_statuses) ... ok
-test_wrong_target_and_shared_api_interface (__main__.ContractTests.test_wrong_target_and_shared_api_interface) ... ok
-test_decisions (__main__.HookTests.test_decisions) ... ok
-test_escape_hatch_and_fail_open (__main__.HookTests.test_escape_hatch_and_fail_open) ... ok
-test_chain_dedup_and_root_cause (__main__.Logs.test_chain_dedup_and_root_cause) ... ok
-test_compose_prefix_and_boot_trace (__main__.Logs.test_compose_prefix_and_boot_trace) ... ok
-test_cross_service_timeline (__main__.Logs.test_cross_service_timeline) ... ok
-test_empty_dir (__main__.Logs.test_empty_dir) ... ok
-test_json_log_root_cause_and_service (__main__.Logs.test_json_log_root_cause_and_service) ... ok
-test_logback_two_line_exception (__main__.Logs.test_logback_two_line_exception) ... ok
-test_masking_keeps_ids (__main__.Logs.test_masking_keeps_ids) ... ok
-test_message_lines_before_stack_keep_root_cause (__main__.Logs.test_message_lines_before_stack_keep_root_cause) ... ok
-test_redaction_rules (__main__.Logs.test_redaction_rules) ... ok
-test_trace_filter (__main__.Logs.test_trace_filter) ... ok
-test_utf16_bom_file (__main__.Logs.test_utf16_bom_file) ... ok
-test_windows_1254_file (__main__.Logs.test_windows_1254_file) ... ok
-test_comment_only (__main__.VerifyTests.test_comment_only) ... ok
-test_config_and_reference (__main__.VerifyTests.test_config_and_reference) ... ok
-test_declared (__main__.VerifyTests.test_declared) ... ok
-test_method_declaration_vs_call (__main__.VerifyTests.test_method_declaration_vs_call) ... ok
-test_partial_and_missing (__main__.VerifyTests.test_partial_and_missing) ... ok
+test_compose_dockerfile_and_localhost (test_engine.Audit.test_compose_dockerfile_and_localhost) ... ok
+test_compose_list_and_map_forms (test_engine.Audit.test_compose_list_and_map_forms) ... ok
+test_expected_findings_exactly (test_engine.Audit.test_expected_findings_exactly) ... ok
+test_fail_on_threshold (test_engine.Audit.test_fail_on_threshold) ... ok
+test_gateway_exposure (test_engine.Audit.test_gateway_exposure) ... ok
+test_hardcoded_host_ignores_comments_and_value_defaults (test_engine.Audit.test_hardcoded_host_ignores_comments_and_value_defaults) ... ok
+test_properties_routes_and_no_auth (test_engine.Audit.test_properties_routes_and_no_auth) ... ok
+test_secrets_masked_and_placeholders_ignored (test_engine.Audit.test_secrets_masked_and_placeholders_ignored) ... ok
+test_transactions (test_engine.Audit.test_transactions) ... ok
+test_version_and_usage (test_engine.Cli.test_version_and_usage) ... ok
+test_demo_project_endpoints (test_engine.ContractTests.test_demo_project_endpoints) ... ok
+test_fail_on_mismatch_exit_code (test_engine.ContractTests.test_fail_on_mismatch_exit_code) ... ok
+test_statuses (test_engine.ContractTests.test_statuses) ... ok
+test_wrong_target_and_shared_api_interface (test_engine.ContractTests.test_wrong_target_and_shared_api_interface) ... ok
+test_decisions (test_engine.HookTests.test_decisions) ... ok
+test_escape_hatch_and_fail_open (test_engine.HookTests.test_escape_hatch_and_fail_open) ... ok
+test_chain_dedup_and_root_cause (test_engine.Logs.test_chain_dedup_and_root_cause) ... ok
+test_compose_prefix_and_boot_trace (test_engine.Logs.test_compose_prefix_and_boot_trace) ... ok
+test_cross_service_timeline (test_engine.Logs.test_cross_service_timeline) ... ok
+test_empty_dir (test_engine.Logs.test_empty_dir) ... ok
+test_json_log_root_cause_and_service (test_engine.Logs.test_json_log_root_cause_and_service) ... ok
+test_logback_two_line_exception (test_engine.Logs.test_logback_two_line_exception) ... ok
+test_masking_keeps_ids (test_engine.Logs.test_masking_keeps_ids) ... ok
+test_message_lines_before_stack_keep_root_cause (test_engine.Logs.test_message_lines_before_stack_keep_root_cause) ... ok
+test_redaction_rules (test_engine.Logs.test_redaction_rules) ... ok
+test_trace_filter (test_engine.Logs.test_trace_filter) ... ok
+test_utf16_bom_file (test_engine.Logs.test_utf16_bom_file) ... ok
+test_windows_1254_file (test_engine.Logs.test_windows_1254_file) ... ok
+test_comment_only (test_engine.VerifyTests.test_comment_only) ... ok
+test_config_and_reference (test_engine.VerifyTests.test_config_and_reference) ... ok
+test_declared (test_engine.VerifyTests.test_declared) ... ok
+test_method_declaration_vs_call (test_engine.VerifyTests.test_method_declaration_vs_call) ... ok
+test_partial_and_missing (test_engine.VerifyTests.test_partial_and_missing) ... ok
+test_auto_transcript_lookup (test_evidence.CommandEvidence.test_auto_transcript_lookup) ... ok
+test_classification (test_evidence.CommandEvidence.test_classification) ... ok
+test_edits_are_ordered_and_bookkeeping_records_ignored (test_evidence.CommandEvidence.test_edits_are_ordered_and_bookkeeping_records_ignored) ... ok
+test_exit_code_and_output (test_evidence.CommandEvidence.test_exit_code_and_output) ... ok
+test_malformed_lines_are_skipped (test_evidence.CommandEvidence.test_malformed_lines_are_skipped) ... ok
+test_nonzero_exit_with_clean_summary_is_failed (test_evidence.CommandEvidence.test_nonzero_exit_with_clean_summary_is_failed) ... ok
+test_pipe_masks_exit_code (test_evidence.CommandEvidence.test_pipe_masks_exit_code) ... ok
+test_zero_tests_and_background (test_evidence.CommandEvidence.test_zero_tests_and_background) ... ok
+test_post_tool_use_reports_test_runs_only (test_evidence.Hooks.test_post_tool_use_reports_test_runs_only) ... ok
+test_pre_tool_use_unchanged_with_event_name (test_evidence.Hooks.test_pre_tool_use_unchanged_with_event_name) ... ok
+test_stop_allows_backed_or_honest_answers (test_evidence.Hooks.test_stop_allows_backed_or_honest_answers) ... ok
+test_stop_blocks_unbacked_claims_once (test_evidence.Hooks.test_stop_blocks_unbacked_claims_once) ... ok
+test_stop_modes_and_fail_open (test_evidence.Hooks.test_stop_modes_and_fail_open) ... ok
+test_adversarial_text_is_data (test_evidence.SymbolClaims.test_adversarial_text_is_data) ... ok
+test_config_dependencies_methods (test_evidence.SymbolClaims.test_config_dependencies_methods) ... ok
+test_endpoints (test_evidence.SymbolClaims.test_endpoints) ... ok
+test_fail_on_and_text_output (test_evidence.SymbolClaims.test_fail_on_and_text_output) ... ok
+test_file_locations (test_evidence.SymbolClaims.test_file_locations) ... ok
+test_no_project_means_unverified (test_evidence.SymbolClaims.test_no_project_means_unverified) ... ok
+test_types_and_members (test_evidence.SymbolClaims.test_types_and_members) ... ok
+test_build_claims (test_evidence.TestClaims.test_build_claims) ... ok
+test_counts_must_match (test_evidence.TestClaims.test_counts_must_match) ... ok
+test_failed_run_contradicts (test_evidence.TestClaims.test_failed_run_contradicts) ... ok
+test_focused_run_does_not_cover_all (test_evidence.TestClaims.test_focused_run_does_not_cover_all) ... ok
+test_negated_hypothetical_and_turkish (test_evidence.TestClaims.test_negated_hypothetical_and_turkish) ... ok
+test_no_run_is_unverified (test_evidence.TestClaims.test_no_run_is_unverified) ... ok
+test_passing_run_supports (test_evidence.TestClaims.test_passing_run_supports) ... ok
+test_quoted_output_inside_code_fence (test_evidence.TestClaims.test_quoted_output_inside_code_fence) ... ok
+test_quoted_output_must_exist (test_evidence.TestClaims.test_quoted_output_must_exist) ... ok
+test_stale_after_code_edit_but_not_docs (test_evidence.TestClaims.test_stale_after_code_edit_but_not_docs) ... ok
+test_claims_fall_back_to_reports (test_evidence.TestReportsTests.test_claims_fall_back_to_reports) ... ok
+test_no_reports_and_gradle_layout (test_evidence.TestReportsTests.test_no_reports_and_gradle_layout) ... ok
+test_passed_failed_and_skipped (test_evidence.TestReportsTests.test_passed_failed_and_skipped) ... ok
+test_stale_reports (test_evidence.TestReportsTests.test_stale_reports) ... ok
+test_xxe_is_not_resolved (test_evidence.TestReportsTests.test_xxe_is_not_resolved) ... ok
 
 ----------------------------------------------------------------------
-Ran 33 tests in 12.031s
+Ran 68 tests in 42.059s
 
 OK

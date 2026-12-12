@@ -1,10 +1,10 @@
 # Microservice Guardian
 
-**Evidence-first diagnostics for Java / Spring Boot microservices, as a Claude Code plugin.**
+**An evidence-first, deterministic verification engine for Java / Spring Boot microservices, as a Claude Code plugin.**
 
-Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It reads logs without leaking secrets, checks that services actually agree on their APIs, verifies claims against the source, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review.
+Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It checks the claims an AI agent makes ("all tests pass", "`OrderService.refund()` handles this", "see `PaymentClient.java:42`") against the repository and the commands the session really ran, reads logs without leaking secrets, checks that services actually agree on their APIs, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review. It reduces unsupported claims; it does not make hallucination impossible.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 33 passing](https://img.shields.io/badge/tests-33%20passing-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 68 end-to-end](https://img.shields.io/badge/tests-68%20end--to--end-brightgreen)
 
 ## What it does
 
@@ -13,8 +13,9 @@ Guardian gives Claude a small, deterministic engine to lean on instead of guessi
 | 🔍 **Diagnose** | Scans logs with secrets masked, groups errors, finds the real root cause (the last `Caused by`) and the first app frame, and lines up one request across services by trace ID. |
 | 🤝 **Contracts** | Matches every OpenFeign / `@HttpExchange` client to the controller it calls: HTTP method, full path, request body, required parameters. Catches 404s and 405s before they happen. |
 | 🛡️ **Audit** | Finds Compose services with no Dockerfile, `localhost` settings a container can't use, hard-coded hosts, plain-text secrets, remote calls inside `@Transactional`, and sensitive endpoints the gateway exposes without a role check. |
-| ✅ **Verify** | Checks whether a class, method, endpoint or config key really exists, and tells declarations apart from mentions in strings and comments. |
-| 🚧 **Hook** | Stops raw log files from being read into the conversation and points to the masking engine instead. |
+| ✅ **Verify** | Marks every claim in a draft SUPPORTED, CONTRADICTED or UNVERIFIED: classes, methods, `file:line`, endpoints, config keys, dependencies, quoted tool output and test/build results, with `file:line` or the command and exit code as evidence. |
+| 🧪 **Tests** | Reads the test and build commands the session ran (exit codes, runner summaries, exit codes hidden by pipes, filtered runs, edits made afterwards) and JUnit XML reports (failed, skipped, stale). |
+| 🚧 **Hooks** | Keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when it claims passing tests without a fresh run or names code that does not exist. |
 
 Everything runs locally and read-only: no network calls, no file writes, no model calls. The only requirement is Java 17+.
 
@@ -62,13 +63,15 @@ cd plugins/microservice-guardian
 java -jar engine/guardian.jar audit examples/audit-demo --fail-on high
 java -jar engine/guardian.jar contracts examples/contracts-demo --fail-on-mismatch
 java -jar engine/guardian.jar logs examples/demo --trace abc12345
+echo "All tests pass. Retries use \`InventoryClient.cancel()\`." | java -jar engine/guardian.jar claims examples/contracts-demo --fail-on contradicted
+java -jar engine/guardian.jar tests . --fail-on-stale
 ```
 
 Add `--json` to any command for machine-readable output.
 
 ## Documentation
 
-See the [plugin README](plugins/microservice-guardian/README.md) for the full feature list, supported log formats, how contract targets are resolved, every audit code, the hook, building from source, and known limits.
+See the [plugin README](plugins/microservice-guardian/README.md) for the full feature list, claim types and verdicts, supported log formats, how contract targets are resolved, every audit code, the hooks, building from source, and known limits. Design and roadmap: [ARCHITECTURE.md](plugins/microservice-guardian/docs/ARCHITECTURE.md); changes: [CHANGELOG.md](plugins/microservice-guardian/CHANGELOG.md).
 
 ## License
 

@@ -811,6 +811,22 @@ final class SpringModel {
 
     // ---------------------------------------------------------------- commands
 
+    record Route(String verb, String path, String raw, String location, String module) {}
+
+    record Routes(List<Route> routes, boolean capped) {}
+
+    /** Server-side endpoints only, with normalised paths, for claim verification. */
+    static Routes serverRoutes(Path root, Charset fallback) throws IOException {
+        SpringModel m = load(root, fallback);
+        m.finishModules();
+        List<Route> r = new ArrayList<>();
+        for (TypeInfo t : m.types) {
+            if (!"server".equals(t.role)) continue;
+            for (Endpoint e : m.endpoints(t)) r.add(new Route(e.verb, e.path, e.raw.isEmpty() ? "/" : e.raw, e.op.where(), t.module.name));
+        }
+        return new Routes(r, m.capped);
+    }
+
     static int endpointsCommand(Path root, Charset fallback, boolean json, PrintStream out) throws IOException {
         SpringModel m = load(root, fallback);
         m.finishModules();

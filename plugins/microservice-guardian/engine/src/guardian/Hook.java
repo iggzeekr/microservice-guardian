@@ -10,9 +10,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Claude Code PreToolUse hook: denies raw reads of log files (Read, Grep, shell readers) so unredacted
- * secrets and personal data stay out of the conversation; the redacting engine is suggested instead.
- * Fails open on malformed input. GUARDIAN_ALLOW_RAW_LOGS=1 disables it.
+ * Claude Code hook entry point. Dispatches on hook_event_name: PostToolUse and Stop go to {@link PostHook} and
+ * {@link StopHook}; anything else (PreToolUse, or no event name, as in v0.3) is the raw-log guard, which denies raw reads
+ * of log files (Read, Grep, shell readers) so unredacted secrets and personal data stay out of the conversation and
+ * suggests the redacting engine instead. Fails open on malformed input. GUARDIAN_ALLOW_RAW_LOGS=1 disables the guard.
  */
 final class Hook {
     static final Pattern LOG_NAME = Pattern.compile("(?i).*\\.(?:log|jsonl|ndjson|out)(?:\\.\\d+)?(?:\\.gz)?$");
@@ -23,12 +24,15 @@ final class Hook {
 
     static int run(InputStream in, PrintStream out) {
         try {
-            if ("1".equals(System.getenv("GUARDIAN_ALLOW_RAW_LOGS"))) return 0;
             String text = TextFiles.stripBom(new String(in.readAllBytes(), StandardCharsets.UTF_8).strip()).strip();
             if (text.isEmpty()) return 0;
             Object o = Json.parse(text);
             if (!(o instanceof Map)) return 0;
             Map<?, ?> m = (Map<?, ?>) o;
+            Object event = m.get("hook_event_name");
+            if ("PostToolUse".equals(event)) return PostHook.run(m, out);
+            if ("Stop".equals(event)) return StopHook.run(m, out);
+            if ("1".equals(System.getenv("GUARDIAN_ALLOW_RAW_LOGS"))) return 0;
             Object ti = m.get("tool_input");
             if (!(ti instanceof Map)) return 0;
             String reason = check(String.valueOf(m.get("tool_name")), (Map<?, ?>) ti);

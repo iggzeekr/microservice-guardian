@@ -13,7 +13,7 @@ argument-hint: "[repository or feature]"
    `java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" audit "<repos-root>"`
 3. Review the diff for: DTO field renames and type changes on both sides, `@Transactional` boundaries and self-invocation, cache invalidation, retry idempotency (retries on non-idempotent POSTs), timeouts and circuit breakers, error mapping (Problem Details, Feign error decoders), security on internal endpoints. If the spring-tools MCP server is connected, run its diagnostics and bean/endpoint queries on the changed projects.
 4. Verify every finding against the source (`file:line`) and with the `verify` skill when it names a symbol. Separate real bugs from suggestions. Delegate an independent pass to `java-reviewer`, then have `evidence-auditor` challenge the findings.
-5. If the user authorizes it, run the relevant Maven/Gradle wrapper tests in each affected repository; record the exact commands and observed exit codes. Otherwise mark tests NOT RUN.
+5. If the user authorizes it, run the relevant Maven/Gradle wrapper tests in each affected repository; record the exact commands and observed exit codes. Otherwise mark tests NOT RUN. Before reporting, check the draft with `java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" claims "<repos-root>" --text-file <draft> --transcript auto` and fix every CONTRADICTED line; `tests "<repos-root>"` shows whether existing JUnit reports are failed or stale.
 6. Report findings by severity with evidence, explicitly listing test gaps and anything the static contract check cannot see.
 
 Never commit, push, merge, deploy or create a PR unless explicitly requested. No production operations.

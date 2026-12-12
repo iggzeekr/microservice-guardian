@@ -66,8 +66,26 @@ test_no_reports_and_gradle_layout (test_evidence.TestReportsTests.test_no_report
 test_passed_failed_and_skipped (test_evidence.TestReportsTests.test_passed_failed_and_skipped) ... ok
 test_stale_reports (test_evidence.TestReportsTests.test_stale_reports) ... ok
 test_xxe_is_not_resolved (test_evidence.TestReportsTests.test_xxe_is_not_resolved) ... ok
+test_findings (test_semantic.BuildModelTests.test_findings) ... ok
+test_gradle_declared_dependencies (test_semantic.BuildModelTests.test_gradle_declared_dependencies) ... ok
+test_missing_parent_suppresses_missing_version (test_semantic.BuildModelTests.test_missing_parent_suppresses_missing_version) ... ok
+test_missing_version_boot_baseline_and_bad_poms (test_semantic.BuildModelTests.test_missing_version_boot_baseline_and_bad_poms) ... ok
+test_parent_bom_and_mediation (test_semantic.BuildModelTests.test_parent_bom_and_mediation) ... ok
+test_parent_cycle_is_bounded (test_semantic.BuildModelTests.test_parent_cycle_is_bounded) ... ok
+test_scope_widening_through_test_path (test_semantic.BuildModelTests.test_scope_widening_through_test_path) ... ok
+test_jdk_members (test_semantic.ClassClaimTests.test_jdk_members) ... ok
+test_library_members (test_semantic.ClassClaimTests.test_library_members) ... ok
+test_library_types_and_dependencies (test_semantic.ClassClaimTests.test_library_types_and_dependencies) ... ok
+test_project_type_inheriting_from_library (test_semantic.ClassClaimTests.test_project_type_inheriting_from_library) ... ok
+test_stop_hook_blocks_invented_library_method (test_semantic.ClassClaimTests.test_stop_hook_blocks_invented_library_method) ... ok
+test_words_inside_code_spans_are_not_hedges (test_semantic.ClassClaimTests.test_words_inside_code_spans_are_not_hedges) ... ok
+test_annotation_processors_from_dependencies_do_not_run (test_semantic.SemanticTests.test_annotation_processors_from_dependencies_do_not_run) ... ok
+test_reports_hallucinated_api_as_compile_error (test_semantic.SemanticTests.test_reports_hallucinated_api_as_compile_error) ... ok
+test_resolves_hierarchy_overrides_calls_and_deprecation (test_semantic.SemanticTests.test_resolves_hierarchy_overrides_calls_and_deprecation) ... ok
+test_text_output (test_semantic.SemanticTests.test_text_output) ... ok
+test_unreadable_class_files_do_not_break_claims (test_semantic.SemanticTests.test_unreadable_class_files_do_not_break_claims) ... ok
 
 ----------------------------------------------------------------------
-Ran 68 tests in 42.059s
+Ran 86 tests in 47.802s
 
 OK

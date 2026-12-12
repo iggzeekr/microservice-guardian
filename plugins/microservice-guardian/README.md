@@ -1,8 +1,8 @@
-# Microservice Guardian v0.4.0
+# Microservice Guardian v0.5.0
 
-An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. It also extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
+An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. Library and inherited methods are checked against the bytecode of the dependency versions the build really resolves (offline, from the local Maven repository), and an optional javac-based analysis resolves types, overloads, overrides and calls. It also extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
 
-The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies). It reduces unsupported claims; it does not make hallucination impossible.
+The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies); the optional `semantic` command needs a JDK rather than a JRE. It reduces unsupported claims; it does not make hallucination impossible.
 
 ## What it does
 
@@ -12,6 +12,7 @@ The engine is local and read-only: it makes no network calls, writes no files an
 | `/microservice-guardian:contracts` | Compares Feign and `@HttpExchange` clients with the controllers they call: HTTP method, full path (context path, constants, placeholder URLs), request body and required query parameters. |
 | `/microservice-guardian:audit` | Statically audits the system: Compose services without a Dockerfile, localhost settings that do not work in a container, hard-coded hosts, plain-text secrets in configuration, remote calls and message publishing inside `@Transactional`, sensitive endpoints the gateway exposes without a role check, and ports that bypass the gateway. |
 | `/microservice-guardian:verify` | Checks a draft answer's claims (`claims`), test and build results (`evidence`, `tests`) and single literals (`verify`): SUPPORTED, CONTRADICTED or UNVERIFIED, with `file:line` or the command and exit code as evidence. |
+| `/microservice-guardian:semantic` | Offline dependency tree per module (`deps`: parent and BOM versions, scopes, conflicts, unresolved artifacts, Spring Boot ↔ Java baseline) and javac analysis (`semantic`: compile errors such as invented methods or imports, deprecated API uses, implementations, overrides, callers and callees). |
 | `/microservice-guardian:review` | Reviews changes that span several repositories, together with the contract check and the audit. |
 | Hooks | PreToolUse: blocks raw reads of `.log` / `.jsonl` files and `logs/` folders. PostToolUse: after a test or build command, adds its verdict (exit code, counts, masked exit codes, failing tests). Stop: sends an answer back once when it claims passing tests without a fresh run, or names code, lines or output that do not exist. |
 | Agents | `log-analyst`, `java-reviewer`, `evidence-auditor` (read-only). |
@@ -55,9 +56,11 @@ java -jar engine/guardian.jar audit examples/audit-demo
 java -jar engine/guardian.jar claims examples/contracts-demo --text-file draft.md [--transcript <session.jsonl>|auto]
 java -jar engine/guardian.jar tests <project> [--fail-on-stale]
 java -jar engine/guardian.jar evidence <session.jsonl>|auto
+java -jar engine/guardian.jar deps <project> [--tree] [--fail-on high|medium|low]
+java -jar engine/guardian.jar semantic <project> [--module <name>] [--type <Name>] [--calls <Type.method>] [--fail-on errors|deprecations]
 ```
 
-Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch`, `audit --fail-on high`, `claims --fail-on contradicted|unverified`, `tests` (on failures) and `tests --fail-on-stale` exit with 1, so they can gate CI. `claims` reads the text from stdin when `--text-file` is not given. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
+Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch`, `audit --fail-on high`, `claims --fail-on contradicted|unverified`, `tests` (on failures), `tests --fail-on-stale`, `deps --fail-on medium` and `semantic --fail-on errors` exit with 1, so they can gate CI. `semantic` exits with 4 when no Java compiler is available. `claims` reads the text from stdin when `--text-file` is not given. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
 
 ## Claim verification (`claims`)
 
@@ -69,13 +72,40 @@ The text is split into sentences; negated ("not", "there is no", "değil"), hypo
 | BUILD_RESULT | the latest build/test command passed | it failed | no build ran |
 | QUOTED_OUTPUT (`Tests run: …`, `Ran N tests`, pytest/Gradle summaries) | the text appears in a tool result or in what the user pasted | it appears nowhere | some output was stored outside the transcript |
 | FILE_LOCATION (`Foo.java:42`) | the file exists and has that line | the line is past the end, or a source file does not exist | non-source file not found |
-| TYPE (`` `OrderService` ``) | declared in the scan | a project-style name (…Service, …Controller, …Client) is declared nowhere | JDK or library type |
-| MEMBER (`` `Type.method()` ``) | the method is declared in the type's file (record components count) | the type is declared but no such method exists anywhere | declared in another type (inheritance), Lombok, library supertype |
+| TYPE (`` `OrderService` ``) | declared in the scan, or found in a dependency jar or the JDK | a project-style name (…Service, …Controller, …Client) is declared nowhere | not found and the classpath is incomplete |
+| MEMBER (`` `Type.method()` ``) | declared in the type's file (record components count), or found in the bytecode of the type or its supertypes (library types, and project types that extend library types such as `JpaRepository`) | the library type and all its supertypes lack the method (blocking); a project type whose source and library supertypes lack it | several classes share the simple name, part of the hierarchy is missing, Lombok, project supertypes |
 | ENDPOINT (`PUT /inv/items/{sku}`) | a controller maps that method and path | the path exists only with other methods; no endpoint matches (not blocking) | only a prefix differs (gateway?) |
 | CONFIG_KEY (`` `server.port` ``) | set in properties/YAML (nested YAML, relaxed binding) | – | not set (defaults, env vars, profiles are not evaluated) |
-| DEPENDENCY (`` `group:artifact` ``) | declared in a build file | – | not declared directly (transitive is not resolved) |
+| DEPENDENCY (`` `group:artifact[:version]` ``) | in a module's resolved tree (direct or transitive), or a module of the build | the build resolves another version; absent from a complete Maven tree (not blocking) | the tree has unresolved artifacts, or the build is Gradle |
 
-Without `--transcript`, test claims are checked against the JUnit XML reports. Without a Maven/Gradle project in the folder, repository claims stay UNVERIFIED.
+Library members report their overloads and deprecation ("deprecated for removal"); argument types are not matched, so a SUPPORTED member can still be called with the wrong arguments (`semantic` catches that). Without `--transcript`, test claims are checked against the JUnit XML reports. Without a Maven/Gradle project in the folder, repository claims stay UNVERIFIED.
+
+## Dependencies and semantic analysis (`deps`, `semantic`)
+
+`deps` builds each module's dependency tree **offline**, from the local Maven repository (`~/.m2/repository`, or `<localRepository>` in `settings.xml`, or `GUARDIAN_M2_REPO`) and the Gradle module cache. It follows the Maven rules that decide what is on the classpath: parent inheritance, properties, `dependencyManagement` with imported BOMs, scopes and their mediation, optional and excluded dependencies, and nearest-wins version mediation (a dependency reached first through a test path is widened when a compile path also reaches it). Nothing is downloaded and no build tool is run.
+
+| Finding | Meaning |
+|---|---|
+| `MISSING_VERSION` (HIGH) | A dependency has no version and nothing manages it. Not reported when a parent or BOM could not be read. |
+| `BOOT_JAVA_BASELINE` (HIGH) | Spring Boot 3+ with a Java release below 17. |
+| `UNRESOLVED_DEPENDENCY` / `UNRESOLVED_PARENT_OR_BOM` (MEDIUM) | Not in the local repository: never downloaded, or the coordinates or version do not exist. |
+| `VERSION_CONFLICT` (LOW) | Several versions were requested; the one kept is shown with an example path. |
+| `UNREADABLE_POM` (LOW) | Malformed XML or a DOCTYPE (rejected on purpose); the module is left out. |
+
+Accuracy check on a real five-module Spring Boot 4.1 project: the compile+runtime classes resolved for the three executable modules matched the jars Spring Boot packaged into `BOOT-INF/lib` exactly (71/71, 53/53 and 53/53, with versions), after leaving out the starter jars the repackager drops and `spring-boot-jarmode-tools`, which the plugin adds. `mvn dependency:tree` could not be run offline for comparison (the dependency plugin was not in the local repository). Gradle builds are read with patterns: declared dependencies, `platform(...)` BOMs, the Spring Boot plugin version and the Java toolchain; version catalogs (`libs.*`), dynamic versions and script logic are not resolved, and absence is never concluded for Gradle.
+
+`semantic` runs the JDK's own compiler in-process (`javax.tools` and `com.sun.source`, module `jdk.compiler`) over each module's `src/main/java` with the classpath from `deps`, and stops after attribution: no class files are written. It reports:
+
+- compile errors with `file:line`: invented methods and imports, wrong arguments for every overload, missing types;
+- uses of deprecated and for-removal APIs (`-Xlint:deprecation,removal`);
+- the type hierarchy (`--type Name`: supertypes, subtypes, methods with overloads and what each one overrides) and project interfaces with their implementations;
+- the call graph from resolved method calls, constructor calls and method references (`--calls Type.method`: callers and callees, with the exact overload).
+
+**Annotation processors are off** (`-proc:none`) because they are code from dependency jars; `--allow-processors` turns them on. With Lombok on the classpath and processors off, errors about generated members are expected and the report says so. Reflection, proxies, Spring bean wiring and runtime code generation are not in the call graph. Without a JDK the command exits with 4 and the rest of the engine keeps working.
+
+On the five-module project above, `semantic` compiled every module with 0 errors in 0.5–1.9 s per module, which also confirms that the resolved classpath is complete.
+
+Why the JDK compiler and not JavaParser: javac is already in every JDK, so the engine stays free of third-party code and licences, and it resolves types, overloads and generics exactly as the real build does. JavaParser (dual-licensed Apache-2.0 / LGPL-3.0) with its symbol solver would add third-party jars to a dependency-free engine and re-implement the same rules.
 
 ## Test and build verification (`tests`, `evidence`)
 
@@ -137,11 +167,11 @@ All hooks run the same `guardian.jar hook` command, which dispatches on `hook_ev
 - **PostToolUse** (`Bash|PowerShell`): silent unless the command was a test or build run; then it adds one short verdict line for Claude (for example `FAILED (exit 1; tests run 5, failures 1, …) Failing: PaymentTests.refundsTwice`). `GUARDIAN_POST_MODE=off` disables it.
 - **Stop**: extracts the claims from the final answer and checks them against the transcript and the project (time budget 8 s). If a claim is CONTRADICTED with high confidence, or a test/build success has no fresh passing run, the answer is sent back once with the reasons (`decision: block`). When Claude Code is already continuing because of a stop hook (`stop_hook_active`), it never blocks again and only shows the remaining problems to the user, so it cannot loop. `GUARDIAN_STOP_MODE=warn` only shows them, `off` disables it.
 
-Cost: each hook call starts a JVM. Measured on the development machine (Windows 11, JDK 17, average of 5 runs): PreToolUse ≈ 0.44 s, PostToolUse ≈ 0.45–0.47 s, Stop ≈ 0.69 s over a 2.5 MB transcript and a four-module project. A Bash/PowerShell call runs both PreToolUse and PostToolUse, so it costs about 0.9 s extra; set `GUARDIAN_POST_MODE=off` if that matters more than test verdicts. Only blocking findings are sent back to the model, so the hooks add no tokens when the answer is backed by evidence.
+Cost: each hook call starts a JVM. Measured on the development machine (Windows 11, JDK 17, average of 5 runs): PreToolUse ≈ 0.44 s, PostToolUse ≈ 0.45–0.47 s, Stop ≈ 0.69 s over a 2.5 MB transcript and a four-module project. In v0.5.0 a Stop check whose claims name only project code costs ≈ 0.6 s; when a claim names a library type or method the dependency jars are indexed too, ≈ 1.2 s on a five-module project with about 90 jars. A Bash/PowerShell call runs both PreToolUse and PostToolUse, so it costs about 0.9 s extra; set `GUARDIAN_POST_MODE=off` if that matters more than test verdicts. Only blocking findings are sent back to the model, so the hooks add no tokens when the answer is backed by evidence.
 
 ## Working with other plugins
 
-- **spring-tools** (Spring Tools MCP): when it is installed, the skills use it for bean, endpoint and diagnostics checks. Guardian's `verify` is lexical; spring-tools is semantic.
+- **spring-tools** (Spring Tools MCP): when it is installed, the skills use it for bean, endpoint and diagnostics checks. Guardian's `verify` is lexical; `semantic` uses javac; spring-tools adds Spring-aware bean and diagnostics information.
 - Code-generating plugins such as **spring-boot-template** do not conflict. Guardian writes no code; it collects evidence.
 
 ## Building and testing from source
@@ -155,7 +185,9 @@ On Linux/macOS (and Git Bash): `sh engine/build.sh`. The tests need Python 3, wh
 
 ## Limits
 
-- The analysis is lexical: no type resolution, overloads or classpath (semantic analysis is planned for v0.5.0).
+- `verify`, `endpoints`, `contracts` and the checks of project symbols in `claims` are lexical. Library and inherited members are resolved from bytecode; full type resolution needs `semantic` (a JDK and a few seconds per module), which the Stop hook does not run.
+- `deps` resolves offline: profiles are not activated, repositories and mirrors are not consulted, and Gradle builds are only partly understood. Snapshot timestamps and relocations are not handled.
+- Classes are found by simple name through the project's imports; when several jars have a class with that name (for example Jackson 2 and 3 `ObjectMapper`), the claim lists all of them instead of choosing.
 - Claim extraction is pattern-based. Claims phrased in unusual ways are missed (false negatives are preferred over blocking honest answers); only high-confidence findings block.
 - Test verdicts come from exit codes and runner summaries in the transcript. Edits made by shell commands, and test runs in other terminals, are not seen. `--transcript auto` picks the newest transcript of the folder, which can be another session when several are open there.
 - Report staleness uses file modification times; a checkout or copy can reset them.

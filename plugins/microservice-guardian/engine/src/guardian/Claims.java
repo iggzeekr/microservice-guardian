@@ -98,10 +98,11 @@ final class Claims {
             while (q.find()) put(found, new Claim("QUOTED_OUTPUT", q.group(), q.group(), ln, false, null, null));
             if (fence) continue;
             for (String sentence : line.split("(?<=;)\\s+|(?<=[.!])\\s+(?=[A-ZÇĞİÖŞÜ`*(\\[])")) {
-                boolean negated = NEGATION.matcher(sentence).find();
-                boolean hypo = HYPOTHETICAL.matcher(sentence).find();
-                boolean proposal = PROPOSAL.matcher(sentence).find();
-                boolean failWord = FAIL_WORD.matcher(sentence).find();
+                String prose = sentence.replaceAll("`[^`]*`", " ");   // words inside code spans are names, not negations or hedges
+                boolean negated = NEGATION.matcher(prose).find();
+                boolean hypo = HYPOTHETICAL.matcher(prose).find();
+                boolean proposal = PROPOSAL.matcher(prose).find();
+                boolean failWord = FAIL_WORD.matcher(prose).find();
                 if (!negated && !hypo && !failWord) {
                     Matcher m = TEST_PASS.matcher(sentence);
                     if (m.find()) {
@@ -157,7 +158,7 @@ final class Claims {
     // ------------------------------------------------------------------ verification
 
     /** What claims are checked against. Every part is optional; a missing part makes the related claims UNVERIFIED. */
-    static final class Context {
+    static final class Context implements AutoCloseable {
         final Path root;
         final Evidence evidence;
         final Charset fallback;
@@ -169,6 +170,9 @@ final class Claims {
         private List<Path> allFiles;
         private boolean allFilesCapped;
         private final Map<String, Verify.Result> cache = new HashMap<>();
+        private BuildModel build;
+        private boolean buildTried;
+        private Classpath classes;
 
         Context(Path root, Evidence evidence, Charset fallback, long budgetMillis) {
             this.root = root;
@@ -199,6 +203,46 @@ final class Claims {
         TestReports.Report reports() throws IOException {
             if (reports == null) reports = TestReports.scan(root);
             return reports;
+        }
+
+        /** The offline build model, or null when the build files cannot be read. */
+        BuildModel build() {
+            if (!buildTried && !late()) {
+                buildTried = true;
+                try { build = BuildModel.load(root); } catch (IOException | RuntimeException e) { build = null; }
+            }
+            return build;
+        }
+
+        /** Dependency jars of every module, compiled module classes and the JDK, read as bytecode. */
+        Classpath classes() {
+            if (classes == null) {
+                List<Classpath.Origin> o = new ArrayList<>();
+                BuildModel b = build();
+                if (b != null) {
+                    o.addAll(b.allJars());
+                    for (BuildModel.Module m : b.modules) for (String d : List.of("target/classes", "build/classes/java/main")) {
+                        Path c = m.dir.resolve(d);
+                        if (Files.isDirectory(c)) o.add(new Classpath.Origin(m.name + " compiled classes (" + d + ")", c));
+                    }
+                }
+                classes = Classpath.of(o, true);
+            }
+            return classes;
+        }
+
+        /** Every module's dependencies were found locally, so "not on the classpath" is meaningful. */
+        boolean classpathComplete() {
+            BuildModel b = build();
+            if (b == null || b.modules.isEmpty() || b.capped) return false;
+            // Gradle builds are read with patterns (no version catalogs, no script logic), so absence is only decided for Maven
+            for (BuildModel.Module m : b.modules) if (!m.unresolved.isEmpty() || !m.model.problems.isEmpty() || !"maven".equals(m.build)) return false;
+            return classes().unreadable.isEmpty();
+        }
+
+        @Override
+        public void close() {
+            if (classes != null) classes.close();
         }
 
         List<Path> allFiles() throws IOException {
@@ -430,12 +474,18 @@ final class Claims {
         Verify.Result r = ctx.lookup(name);
         switch (r.verdict) {
             case "DECLARED": return new Result(c, Status.SUPPORTED, first(r, "DECLARATION"), null, false);
-            case "REFERENCED_NO_DECLARATION_IN_SCAN": return new Result(c, Status.UNVERIFIED, first(r, r.count("CODE") > 0 ? "CODE" : "IMPORT"),
-                    "used in code but declared outside the scan (JDK, library or generated code)", false);
+            case "REFERENCED_NO_DECLARATION_IN_SCAN": {
+                Result lib = libraryType(c, ctx, name);
+                if (lib != null) return lib;
+                return new Result(c, Status.UNVERIFIED, first(r, r.count("CODE") > 0 ? "CODE" : "IMPORT"),
+                        "used in code but declared outside the scan (JDK, library or generated code)", false);
+            }
             case "FOUND_IN_MAPPING_ANNOTATION": case "FOUND_IN_CONFIG": return new Result(c, Status.UNVERIFIED, first(r, r.count("MAPPING") > 0 ? "MAPPING" : "CONFIG"),
                     "appears only in configuration or a mapping value, not as a type", false);
             default: break;
         }
+        Result lib = libraryType(c, ctx, name);
+        if (lib != null) return lib;
         boolean strong = projectType(name) && ctx.corpus().hasJava() && !ctx.corpus().capped;
         String where = r.verdict.equals("ONLY_IN_STRINGS_OR_COMMENTS") ? first(r, r.count("STRING") > 0 ? "STRING" : "COMMENT") : null;
         return new Result(c, strong ? Status.CONTRADICTED : Status.UNVERIFIED, where, "no class, interface, enum or record " + name + " in the scanned sources ("
@@ -451,6 +501,8 @@ final class Claims {
         Verify.Result t = ctx.lookup(typeName);
         if (INHERITED.contains(meth)) return new Result(c, Status.UNVERIFIED, null, meth + "() is inherited from Object/Enum/Comparable; not checked", false);
         if (!t.verdict.equals("DECLARED")) {
+            Result lib = libraryMember(c, ctx, typeName, meth);
+            if (lib != null) return lib;
             if (t.verdict.equals("REFERENCED_NO_DECLARATION_IN_SCAN"))
                 return new Result(c, Status.UNVERIFIED, first(t, "CODE"), typeName + " is a library or JDK type; whether " + meth + "() exists depends on the dependency version (not resolved)", false);
             boolean strong = projectType(typeName) && ctx.corpus().hasJava() && !ctx.corpus().capped && notFound(t);
@@ -473,6 +525,11 @@ final class Claims {
         Verify.Result mr = ctx.lookup(meth);
         for (Verify.Hit h : mr.of("DECLARATION")) if (declFiles.contains(h.file())) return new Result(c, Status.SUPPORTED, h.loc() + " | " + h.text(), "lexical: overloads are not distinguished", false);
         if (lombok && meth.matches("(?:get|set|is|with|builder)\\w*")) return new Result(c, Status.UNVERIFIED, null, typeName + " uses Lombok; generated accessors are not visible to a source scan", false);
+        Inherited inh = inherited(ctx, typeName, meth, declFiles);
+        if (inh.result(c) != null) return inh.result(c);
+        if (inh.allLibrarySupertypesLack() && mr.count("DECLARATION") == 0 && !record)
+            return new Result(c, Status.CONTRADICTED, inh.evidence(), typeName + " does not declare " + meth + "() and its supertypes (" + String.join(", ", inh.supertypes())
+                    + ") do not have it either (bytecode of the resolved dependency versions)", false);
         if (mr.count("DECLARATION") > 0)
             return new Result(c, Status.UNVERIFIED, first(mr, "DECLARATION"), meth + "() is declared in another type; inheritance is not resolved" + (extendsInfo == null ? "" : " (" + typeName + " extends/implements at " + extendsInfo + ")"), false);
         if (mr.count("CODE") + mr.count("IMPORT") > 0 || extendsInfo != null || record)
@@ -531,6 +588,8 @@ final class Claims {
         Matcher m = DEPENDENCY.matcher(c.subject());
         if (!m.matches()) return new Result(c, Status.UNVERIFIED, null, "unparsed coordinates", false);
         String group = m.group(1), artifact = m.group(2), version = m.group(3);
+        Result tree = resolvedDependency(c, ctx, group, artifact, version);
+        if (tree != null && tree.evidence() != null) return tree;
         for (Verify.Source s : ctx.corpus().sources) {
             boolean build = s.lowerName.equals("pom.xml") || s.lowerName.endsWith(".gradle") || s.lowerName.endsWith(".gradle.kts") || s.lowerName.endsWith(".toml");
             if (!build) continue;
@@ -543,7 +602,169 @@ final class Claims {
                 return new Result(c, Status.UNVERIFIED, ev, "declared, but version " + version + " does not appear in that build file (managed by a BOM or parent?)", false);
             return new Result(c, Status.SUPPORTED, ev, "declared directly; transitive and BOM-managed versions are not resolved", false);
         }
-        return new Result(c, Status.UNVERIFIED, null, "not declared in any scanned build file (it may come transitively; the classpath is not resolved)", false);
+        if (tree != null) return tree;
+        return new Result(c, Status.UNVERIFIED, null, "not declared in any scanned build file, and the offline dependency tree is incomplete (it may come transitively)", false);
+    }
+
+
+    // ------------------------------------------------------------------ bytecode-backed checks (offline classpath)
+
+    private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;");
+
+    /**
+     * Fully qualified candidates for a simple type name: explicit imports in the scanned sources first, then java.lang,
+     * then any class with that simple name on the classpath. Only candidates that exist on the classpath are returned.
+     */
+    static List<String> candidates(Context ctx, String simple, Verify.Source in) throws IOException {
+        Classpath cp = ctx.classes();
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        Pattern imp = Pattern.compile("(?m)^\\s*import\\s+([\\w.]+\\." + Pattern.quote(simple) + ")\\s*;");
+        Pattern wild = Pattern.compile("(?m)^\\s*import\\s+([\\w.]+)\\.\\*\\s*;");
+        List<Verify.Source> sources = in != null ? List.of(in) : ctx.corpus().sources;
+        for (Verify.Source s : sources) {
+            if (!s.lowerName.endsWith(".java") && !s.lowerName.endsWith(".kt")) continue;
+            Matcher im = imp.matcher(s.text);
+            while (im.find()) { String r = cp.resolve(im.group(1)); if (r != null) out.add(r); }
+            if (in != null) {
+                Matcher pk = PACKAGE.matcher(s.text);
+                if (pk.find()) { String r = cp.resolve(pk.group(1) + "." + simple); if (r != null) out.add(r); }
+                Matcher wm = wild.matcher(s.text);
+                while (wm.find()) { String r = cp.resolve(wm.group(1) + "." + simple); if (r != null) out.add(r); }
+            }
+        }
+        if (!out.isEmpty()) return new ArrayList<>(out);
+        String lang = cp.resolve("java.lang." + simple);
+        if (lang != null) return List.of(lang);
+        return new ArrayList<>(cp.bySimpleName(simple));
+    }
+
+    private static String dotted(String internal) { return internal.replace('/', '.').replace('$', '.'); }
+
+    private static Result libraryType(Claim c, Context ctx, String name) throws IOException {
+        if (ctx.build() == null) return null;
+        List<String> cands = candidates(ctx, name, null);
+        if (cands.isEmpty()) return null;
+        List<String> where = new ArrayList<>();
+        boolean removal = false, deprecated = false;
+        for (String k : cands.subList(0, Math.min(3, cands.size()))) {
+            ClassFile.Info info = ctx.classes().info(k);
+            if (info != null) { deprecated |= info.deprecated(); removal |= info.forRemoval(); }
+            where.add(dotted(k) + " in " + ctx.classes().originOf(k));
+        }
+        String dep = removal ? "; it is deprecated for removal" : deprecated ? "; it is deprecated" : "";
+        return new Result(c, Status.SUPPORTED, String.join("; ", where), (cands.size() > 1 ? cands.size() + " classes share this simple name" : "library or JDK type") + dep, false);
+    }
+
+    private static String signatures(List<Classpath.MethodHit> hits) {
+        List<String> s = new ArrayList<>();
+        for (Classpath.MethodHit h : hits.subList(0, Math.min(4, hits.size()))) s.add(h.signature() + (h.forRemoval() ? " [deprecated for removal]" : h.deprecated() ? " [deprecated]" : ""));
+        return String.join(", ", s) + (hits.size() > 4 ? " (+" + (hits.size() - 4) + " more)" : "");
+    }
+
+    private static String deprecation(List<Classpath.MethodHit> hits) {
+        boolean all = !hits.isEmpty(), removal = !hits.isEmpty();
+        for (Classpath.MethodHit h : hits) { all &= h.deprecated(); removal &= h.forRemoval(); }
+        return removal ? "; every overload is deprecated for removal" : all ? "; every overload is deprecated" : "";
+    }
+
+    private static Result libraryMember(Claim c, Context ctx, String typeName, String meth) throws IOException {
+        if (ctx.build() == null) return null;
+        List<String> cands = candidates(ctx, typeName, null);
+        if (cands.isEmpty()) return null;
+        List<Classpath.MethodHit> hits = new ArrayList<>();
+        boolean complete = true;
+        String origin = null;
+        for (String k : cands) {
+            Classpath.Lookup lk = ctx.classes().methods(k, meth);
+            if (!lk.typeFound()) { complete = false; continue; }
+            hits.addAll(lk.hits());
+            complete &= lk.complete();
+            if (origin == null) origin = lk.type() + " in " + lk.origin();
+        }
+        if (!hits.isEmpty()) {
+            String origins = hits.get(0).origin();
+            return new Result(c, Status.SUPPORTED, signatures(hits) + " (" + origins + ")", (hits.size() > 1 ? hits.size() + " overloads; arguments were not checked" : "resolved from bytecode; arguments were not checked") + deprecation(hits), false);
+        }
+        if (complete && cands.size() == 1)
+            return new Result(c, Status.CONTRADICTED, origin, typeName + " and its supertypes have no method " + meth + "() in the version on the classpath (bytecode)", true);
+        return new Result(c, Status.UNVERIFIED, origin, "no method " + meth + "() found, but " + (cands.size() > 1 ? "several classes are named " + typeName : "part of the type hierarchy is missing from the classpath"), false);
+    }
+
+    /** What the supertypes of a project type say about a method that the type's own source does not declare. */
+    record Inherited(Result found, List<String> supertypes, boolean librarySupertypesComplete, boolean projectSupertype, String evidence) {
+        Result result(Claim c) { return found == null ? null : new Result(c, found.status(), found.evidence(), found.reason(), found.blocking()); }
+        boolean allLibrarySupertypesLack() { return found == null && !supertypes.isEmpty() && librarySupertypesComplete && !projectSupertype; }
+    }
+
+    private static Inherited inherited(Context ctx, String typeName, String meth, Set<String> declFiles) throws IOException {
+        Inherited none = new Inherited(null, List.of(), false, false, null);
+        if (ctx.build() == null) return none;
+        List<String> sups = new ArrayList<>();
+        boolean complete = true, projectSuper = false;
+        String evidence = null;
+        for (Verify.Source s : ctx.corpus().sources) {
+            if (!declFiles.contains(s.rel) || !s.lowerName.endsWith(".java")) continue;
+            Matcher pk = PACKAGE.matcher(s.text);
+            String fqn = (pk.find() ? pk.group(1) + "." : "") + typeName;
+            // 1. compiled classes of the module, when present: exact, but possibly older than the source
+            Classpath.Lookup own = ctx.classes().methods(fqn, meth);
+            if (own.typeFound() && !own.hits().isEmpty()) {
+                Classpath.MethodHit h = own.hits().get(0);
+                if (h.owner().equals(own.type()))
+                    return new Inherited(new Result(null, Status.UNVERIFIED, own.origin(), "the compiled class has " + meth + "() but the source does not (generated code, or the build output is stale)", false), List.of(), false, false, null);
+                return new Inherited(new Result(null, Status.SUPPORTED, signatures(own.hits()) + " (" + h.origin() + ")", "inherited from " + h.owner() + " (compiled classes; may predate the latest edit)" + deprecation(own.hits()), false), List.of(), false, false, null);
+            }
+            // 2. supertypes from the declaration header, resolved through this file's imports
+            Matcher hm = Pattern.compile("\\b(?:class|interface|record|enum)\\s+" + Pattern.quote(typeName) + "\\b([^{;]*)\\{").matcher(s.text);
+            if (!hm.find()) continue;
+            String header = hm.group(1);
+            String prev;
+            do { prev = header; header = header.replaceAll("<[^<>]*>", ""); } while (!header.equals(prev));
+            header = header.replaceAll("\\([^)]*\\)", " ").replaceAll("@[\\w.]+", " ");
+            Matcher sm = Pattern.compile("\\b(?:extends|implements)\\s+([\\w.$\\s,]+?)(?=\\bimplements\\b|\\bpermits\\b|$)").matcher(header);
+            while (sm.find()) {
+                for (String raw : sm.group(1).split(",")) {
+                    String st = raw.strip();
+                    if (st.isEmpty()) continue;
+                    String simple = st.substring(st.lastIndexOf('.') + 1);
+                    sups.add(simple);
+                    if (ctx.lookup(simple).verdict.equals("DECLARED")) { projectSuper = true; continue; }
+                    List<String> cands = st.contains(".") ? (ctx.classes().resolve(st) == null ? List.of() : List.of(ctx.classes().resolve(st))) : candidates(ctx, simple, s);
+                    if (cands.size() != 1) { complete = false; continue; }
+                    Classpath.Lookup lk = ctx.classes().methods(cands.get(0), meth);
+                    if (!lk.hits().isEmpty())
+                        return new Inherited(new Result(null, Status.SUPPORTED, signatures(lk.hits()) + " (" + lk.hits().get(0).origin() + ")",
+                                "inherited from " + lk.hits().get(0).owner() + "; arguments were not checked" + deprecation(lk.hits()), false), sups, true, projectSuper, null);
+                    complete &= lk.typeFound() && lk.complete();
+                    if (evidence == null) evidence = lk.type() + " in " + lk.origin();
+                }
+            }
+        }
+        return new Inherited(null, sups, complete, projectSuper, evidence);
+    }
+
+    private static Result resolvedDependency(Claim c, Context ctx, String group, String artifact, String version) {
+        BuildModel b = ctx.build();
+        if (b == null || b.modules.isEmpty()) return null;
+        List<String> same = new ArrayList<>(), other = new ArrayList<>();
+        for (BuildModel.Module m : b.modules) {
+            if (m.coord.group().equals(group) && m.coord.artifact().equals(artifact)) {
+                if (version == null || version.equals(m.coord.version()))
+                    return new Result(c, Status.SUPPORTED, m.coord + " is the module at " + TextFiles.rel(ctx.root, m.dir.resolve("pom.xml")), "a module of this build", false);
+                other.add(m.coord + " is the module " + m.name);
+            }
+            for (BuildModel.Resolved r : m.all) {
+                if (!r.group().equals(group) || !r.artifact().equals(artifact)) continue;
+                String where = r.coord() + " [" + r.scope() + "] in " + m.name + (r.depth() == 1 ? " (declared)" : " (transitive via " + r.via() + ")");
+                if (version == null || version.equals(r.version())) same.add(where); else other.add(where);
+            }
+        }
+        if (!same.isEmpty()) return new Result(c, Status.SUPPORTED, same.get(0) + (same.size() > 1 ? " (+" + (same.size() - 1) + " module(s))" : ""),
+                "offline resolution from the local repository; profiles are not activated", false);
+        if (!other.isEmpty()) return new Result(c, Status.CONTRADICTED, String.join("; ", other.subList(0, Math.min(3, other.size()))),
+                "the build resolves a different version than " + version, false);
+        if (ctx.classpathComplete()) return new Result(c, Status.CONTRADICTED, null, "not in the resolved dependency tree of any module (" + b.modules.size() + " module(s), resolved offline)", false);
+        return null;
     }
 
     // ------------------------------------------------------------------ CLI
@@ -552,8 +773,12 @@ final class Claims {
         if (failOn != null && !failOn.equals("contradicted") && !failOn.equals("unverified")) throw new IllegalArgumentException("--fail-on must be contradicted or unverified");
         Evidence ev = transcript == null ? null : Evidence.load(transcript);
         if (transcript != null && !Files.isRegularFile(transcript)) throw new IllegalArgumentException("transcript not found: " + transcript);
-        Context ctx = new Context(root, ev, fallback, 20_000);
-        List<Result> results = check(extract(text), ctx);
+        List<Result> results;
+        boolean project;
+        try (Context ctx = new Context(root, ev, fallback, 20_000)) {
+            results = check(extract(text), ctx);
+            project = ctx.project;
+        }
         int sup = 0, con = 0, unv = 0;
         for (Result r : results) { if (r.status() == Status.SUPPORTED) sup++; else if (r.status() == Status.CONTRADICTED) con++; else unv++; }
         int code = ("contradicted".equals(failOn) && con > 0) || ("unverified".equals(failOn) && con + unv > 0) ? 1 : 0;
@@ -561,7 +786,7 @@ final class Claims {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("engine", "microservice-guardian " + Guardian.VERSION);
             o.put("kind", "claim-verification");
-            o.put("project", ctx.project);
+            o.put("project", project);
             o.put("transcript", transcript != null);
             Map<String, Object> totals = new LinkedHashMap<>();
             totals.put("SUPPORTED", sup);
@@ -576,7 +801,7 @@ final class Claims {
             return code;
         }
         out.printf("GUARDIAN CLAIM CHECK v%s | claims=%d supported=%d contradicted=%d unverified=%d transcript=%s project=%s%n", Guardian.VERSION,
-                results.size(), sup, con, unv, transcript != null ? "yes" : "no", ctx.project);
+                results.size(), sup, con, unv, transcript != null ? "yes" : "no", project);
         if (results.isEmpty()) out.println("No checkable technical claims were found in the text.");
         int i = 0;
         for (Result r : results) {
@@ -602,7 +827,8 @@ final class Claims {
         return x;
     }
 
-    static final String NOTE = "Claim extraction is pattern-based and skips negated, hypothetical and proposal sentences. Symbol checks are lexical "
-            + "(no type resolution, overloads or classpath); a SUPPORTED claim is backed by the evidence shown, not proven correct. "
+    static final String NOTE = "Claim extraction is pattern-based and skips negated, hypothetical and proposal sentences. Project symbols are checked "
+            + "lexically; library and inherited members are checked against the bytecode of the dependency versions found in the local "
+            + "repository (resolved offline; argument types are not matched). A SUPPORTED claim is backed by the evidence shown, not proven correct. "
             + "UNVERIFIED means the evidence needed was not available, not that the claim is false.";
 }

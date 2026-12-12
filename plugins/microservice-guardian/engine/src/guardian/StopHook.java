@@ -32,9 +32,10 @@ final class StopHook {
         Path transcript = path(m.get("transcript_path"));
         Path cwd = path(m.get("cwd"));
         Evidence ev = transcript != null && Files.isRegularFile(transcript) ? Evidence.load(transcript) : null;
-        Claims.Context ctx = new Claims.Context(cwd != null && Files.isDirectory(cwd) ? cwd : null, ev, TextFiles.defaultFallback(), BUDGET_MILLIS);
         List<Claims.Result> problems = new ArrayList<>();
-        for (Claims.Result r : Claims.check(claims, ctx)) if (r.blocking() && r.status() != Claims.Status.SUPPORTED) problems.add(r);
+        try (Claims.Context ctx = new Claims.Context(cwd != null && Files.isDirectory(cwd) ? cwd : null, ev, TextFiles.defaultFallback(), BUDGET_MILLIS)) {
+            for (Claims.Result r : Claims.check(claims, ctx)) if (r.blocking() && r.status() != Claims.Status.SUPPORTED) problems.add(r);
+        }
         if (problems.isEmpty()) return 0;
         boolean active = Boolean.TRUE.equals(m.get("stop_hook_active"));
         Map<String, Object> res = new LinkedHashMap<>();

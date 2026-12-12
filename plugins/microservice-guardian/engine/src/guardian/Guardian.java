@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.4.0";
+    static final String VERSION = "0.5.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -29,11 +29,14 @@ public final class Guardian {
             "                                       (reads the text from stdin when --text-file is not given)",
             "  java -jar guardian.jar tests <dir> [--json] [--fail-on-stale]",
             "  java -jar guardian.jar evidence <session.jsonl|auto> [--json]",
+            "  java -jar guardian.jar deps <dir> [--tree] [--json] [--fail-on high|medium|low]",
+            "  java -jar guardian.jar semantic <dir> [--module <name>] [--type <Name>] [--calls <Type.method>] [--allow-processors] [--json] [--fail-on errors|deprecations]",
+            "                                       (needs a JDK; javac attribution, nothing is written)",
             "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
             "  java -jar guardian.jar version");
 
-    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale");
-    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript");
+    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale", "--tree", "--allow-processors");
+    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls");
 
     private Guardian() {}
 
@@ -106,6 +109,13 @@ public final class Guardian {
             case "evidence":
                 if (pos.size() != 1) throw new IllegalArgumentException("evidence needs <session.jsonl>");
                 return Evidence.command(transcript(pos.get(0)), json, out);
+            case "deps":
+                if (pos.size() != 1) throw new IllegalArgumentException("deps needs <dir>");
+                return BuildModel.command(dir(pos.get(0)), json, opt.get("--fail-on"), opt.containsKey("--tree"), out);
+            case "semantic":
+                if (pos.size() != 1) throw new IllegalArgumentException("semantic needs <dir>");
+                return Semantic.command(dir(pos.get(0)), opt.get("--module"), opt.get("--type"), opt.get("--calls"), opt.containsKey("--allow-processors"),
+                        opt.containsKey("--charset") ? fallback : null, json, opt.get("--fail-on"), out);
             default:
                 throw new IllegalArgumentException("unknown command " + cmd);
         }

@@ -281,7 +281,7 @@ class SymbolClaims(unittest.TestCase):
         self.assertClaim('InventoryController#remove()', 'SUPPORTED')
         self.assertClaim('InventoryClient.cancelReservation()', 'CONTRADICTED', True)
         self.assertClaim('PaymentGatewayService', 'CONTRADICTED', True)
-        self.assertClaim('CompletableFuture', 'UNVERIFIED', False)  # may be a JDK type
+        self.assertClaim('CompletableFuture', 'SUPPORTED', False)  # v0.5.0: resolved in the JDK runtime image (was UNVERIFIED)
         self.assertNotIn('RefundService', self.r)  # proposal, not a claim
         self.assertNotIn('GhostController', self.r)  # negated
         self.assertClaim('InventoryClient.cancel()', 'CONTRADICTED', True)  # "use" states a fact
@@ -302,7 +302,8 @@ class SymbolClaims(unittest.TestCase):
         self.assertClaim('services.inventory.url', 'SUPPORTED')
         self.assertClaim('logging.level.root', 'UNVERIFIED', False)
         self.assertClaim('demo:inventory-service', 'SUPPORTED')
-        self.assertClaim('org.example:missing-lib', 'UNVERIFIED', False)
+        # the demo build declares no dependencies and resolves completely, so absence is evidence (non-blocking)
+        self.assertClaim('org.example:missing-lib', 'CONTRADICTED', False)
         self.assertClaim('item()', 'SUPPORTED')
         self.assertClaim('frobnicate()', 'CONTRADICTED', False)
 

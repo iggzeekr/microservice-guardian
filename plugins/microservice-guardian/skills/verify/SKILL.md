@@ -20,8 +20,8 @@ The session transcript path is the `transcript_path` Claude Code passes to hooks
 | Status | Meaning |
 |---|---|
 | SUPPORTED | backed by the evidence shown (a declaration, an existing line, a passing run with no later edits); not proof of correctness |
-| CONTRADICTED | the evidence says otherwise: a missing method on a declared type, a line past the end of the file, a wrong HTTP method, a failed or zero-test run, a wrong test count, quoted output that appears in no tool result |
-| UNVERIFIED | the evidence needed is missing: no test run, a stale run (code edited afterwards), a focused run claimed as "all tests", a masked exit code, a library type |
+| CONTRADICTED | the evidence says otherwise: a missing method on a declared type or on a library type and its supertypes (bytecode of the resolved version), a dependency version the build does not resolve, a line past the end of the file, a wrong HTTP method, a failed or zero-test run, a wrong test count, quoted output that appears in no tool result |
+| UNVERIFIED | the evidence needed is missing: no test run, a stale run (code edited afterwards), a focused run claimed as "all tests", a masked exit code, a library missing from the local repository or a class name shared by several jars |
 
 Claim types: TEST_RESULT, BUILD_RESULT, QUOTED_OUTPUT, FILE_LOCATION, TYPE, MEMBER (`Type.method()`), METHOD, ENDPOINT (`GET /path`), CONFIG_KEY (relaxed binding), DEPENDENCY (`group:artifact`). Negated, hypothetical and proposal sentences ("add a `RefundService`", "tests should pass") are not claims. `--fail-on contradicted|unverified` exits with 1 for CI.
 
@@ -41,7 +41,7 @@ java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" verify "<repo-root>" "<lit
 | ONLY_PARTIAL_IDENTIFIER_MATCHES | only inside longer identifiers (e.g. `transfer` in `transfers`) |
 | NOT_FOUND_IN_SCAN | inconclusive outside scanned files; build output is skipped |
 
-The check is lexical: overloads, inheritance and the classpath are not resolved. Open the declaration and its usages. If the spring-tools MCP server is connected, confirm beans, endpoints and project versions with its tools; for library APIs check the dependency version in `pom.xml` / the resolved classpath before asserting a method exists.
+`verify` is lexical: overloads, inheritance and the classpath are not resolved. Open the declaration and its usages. For library APIs, `claims` resolves `Type.method()` against the bytecode of the dependency versions in the local repository; for types, overloads, overrides and call sites use the semantic skill (`deps`, `semantic`). If the spring-tools MCP server is connected, confirm beans and endpoints with its tools.
 
 ## 3. Endpoint and cross-service claims
 

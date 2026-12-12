@@ -1,6 +1,6 @@
 # Architecture
 
-Microservice Guardian is an evidence-first, deterministic verification engine for Java and Spring Boot microservices. The core is a single dependency-free Java 17 jar; Claude Code integration (skills, agents, hooks) is a thin adapter around it.
+Microservice Guardian is an evidence-first, deterministic verification engine for Java and Spring Boot microservices. The core is a single dependency-free Java 17 jar (the optional `semantic` command uses the JDK's own `jdk.compiler` module); Claude Code integration (skills, agents, hooks) is a thin adapter around it.
 
 ## Principles
 
@@ -24,6 +24,10 @@ engine/src/guardian/
   Commands.java      test/build command recognition and outcome (exit code, runner summaries, masking)
   TestReports.java   JUnit XML reports (Surefire/Failsafe/Gradle), staleness, git revision
   Verify.java        lexical symbol lookup over a corpus read once
+  BuildModel.java    offline Maven/Gradle model: effective poms, BOMs, scopes, mediation, findings
+  ClassFile.java     class-file reader (hierarchy, members, deprecation)
+  Classpath.java     index of dependency jars, module classes and the JDK image; inherited-method lookup
+  Semantic.java      optional javac attribution: errors, deprecations, hierarchy, overrides, call graph
   SpringModel.java   Spring endpoints, Feign/HTTP-interface clients, config, contracts
   Audit.java         system audit (Compose, config secrets, transactions, gateway)
   LogScanner.java    redacted log analysis, root causes, trace timelines
@@ -32,7 +36,7 @@ engine/src/guardian/
   Json.java, MiniYaml.java, TextFiles.java   dependency-free helpers
 ```
 
-Dependencies point one way: hooks and CLI → Claims → (Evidence, TestReports, Verify, SpringModel) → (Commands, Lexer, TextFiles, Redactor, Json). Nothing below the hooks knows about Claude Code except `Evidence`, which reads the transcript format, and the hook classes, which read and write the hook JSON.
+Dependencies point one way: hooks and CLI → Claims → (Evidence, TestReports, Verify, SpringModel, BuildModel, Classpath) → (Commands, ClassFile, Lexer, TextFiles, Redactor, Json). `Semantic` sits beside Claims and is only loaded by the `semantic` command, so the hooks never touch `jdk.compiler` and still run on a JRE. Nothing below the hooks knows about Claude Code except `Evidence`, which reads the transcript format, and the hook classes, which read and write the hook JSON.
 
 ## Data flow of the Stop gate
 
@@ -42,6 +46,8 @@ flowchart LR
   B --> C{claim type}
   C -->|test / build / quoted output| D[Evidence registry<br/>from transcript_path]
   C -->|types, members, files, endpoints, config| E[Verify corpus + SpringModel<br/>over cwd]
+  C -->|library types and members, dependencies| K[BuildModel + Classpath<br/>bytecode of resolved versions]
+  K --> F
   D --> F[Result: status, evidence, reason, blocking]
   E --> F
   F -->|blocking problems, first stop| G[decision: block + reasons]
@@ -65,7 +71,23 @@ If the transcript format changes, `Evidence` stops finding tool calls and test c
 The MIT engine stays complete on its own. Planned extension seams, without removing or restricting anything that exists:
 
 - **Claim checkers**: each claim type is one method in `Claims`; new types (Kafka topics, cache names, SQL tables) slot in the same way.
-- **Semantic analysis (v0.5.0)**: an optional module that resolves types, overloads, inheritance and the classpath. When present, MEMBER/TYPE claims that are UNVERIFIED today ("declared in another type", "library type") can be decided; when absent, the lexical result stands.
+- **Semantic analysis (v0.5.0, done)**: two layers. The bytecode layer (`BuildModel`, `ClassFile`, `Classpath`) is cheap enough for the Stop hook and decides library and inherited members; the javac layer (`Semantic`) is exact but costs about a second per module, so it is a command, not a hook. A Pro tier could add incremental javac indexes or a long-running daemon; neither removes the MIT commands.
+
+## Decision: JDK compiler API, not JavaParser (v0.5.0)
+
+| | JDK compiler API (`javax.tools`, `com.sun.source`) | JavaParser + symbol solver |
+|---|---|---|
+| Dependencies | none: ships with every JDK | third-party jars (javaparser-core, symbol solver and their dependencies) |
+| License | part of the JDK | Apache-2.0 / LGPL-3.0 dual licence, would need a NOTICE |
+| Resolution | the real compiler: generics, overloads, inference, records, sealed types | a re-implementation of the same rules |
+| Runtime need | a JDK (a JRE has no compiler) | any JVM |
+| Cost | ~0.5–2 s per module including classpath loading | similar order; not measured here |
+
+The JDK API keeps the engine dependency-free and gives the answers the build itself would give. Its cost, needing a JDK, is contained: only `semantic` uses it, and it reports exit code 4 instead of failing when the compiler is missing. Annotation processors are disabled by default because they execute dependency code.
+
+## Decision: offline resolution
+
+The engine never downloads artifacts or runs Maven/Gradle; that would need network access and run third-party build code. The price is precision at the edges (profiles, mirrors, relocations, Gradle script logic). Absence is only concluded for Maven trees in which every artifact was found locally; otherwise the verdict stays UNVERIFIED. Measured on a five-module Spring Boot 4.1 project: the resolved compile+runtime set matched the jars in each Spring Boot fat jar's `BOOT-INF/lib` exactly.
 - **Adapters (v1.0.0)**: the CLI is already the platform-neutral surface. MCP server, Cursor, Copilot and Codex adapters would call the same commands; none is claimed as supported until it is tested.
 
 ## Roadmap
@@ -73,7 +95,7 @@ The MIT engine stays complete on its own. Planned extension seams, without remov
 | Version | Scope | Status |
 |---|---|---|
 | 0.4.0 | Anti-hallucination enforcement, test and build verification | done |
-| 0.5.0 | Semantic Java analysis (types, overloads, inheritance, Maven/Gradle classpath, version compatibility) | planned |
+| 0.5.0 | Semantic Java analysis (types, overloads, inheritance, Maven/Gradle classpath, version compatibility) | done |
 | 0.6.0 | JPA/Hibernate, Redis/cache, Kafka/RabbitMQ intelligence | planned |
 | 0.7.0 | Root cause correlation across services, dependency and impact analysis | planned |
 | 0.8.0 | Kubernetes/OpenShift manifests, configuration precedence, security | planned |

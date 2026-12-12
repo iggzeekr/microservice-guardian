@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.5.0";
+    static final String VERSION = "0.6.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -32,6 +32,8 @@ public final class Guardian {
             "  java -jar guardian.jar deps <dir> [--tree] [--json] [--fail-on high|medium|low]",
             "  java -jar guardian.jar semantic <dir> [--module <name>] [--type <Name>] [--calls <Type.method>] [--allow-processors] [--json] [--fail-on errors|deprecations]",
             "                                       (needs a JDK; javac attribution, nothing is written)",
+            "  java -jar guardian.jar data <dir> [--json] [--fail-on high|medium|low]",
+            "                                       (JPA, transactions, cache, Kafka/RabbitMQ; needs a JDK; parse only)",
             "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
             "  java -jar guardian.jar version");
 
@@ -116,6 +118,9 @@ public final class Guardian {
                 if (pos.size() != 1) throw new IllegalArgumentException("semantic needs <dir>");
                 return Semantic.command(dir(pos.get(0)), opt.get("--module"), opt.get("--type"), opt.get("--calls"), opt.containsKey("--allow-processors"),
                         opt.containsKey("--charset") ? fallback : null, json, opt.get("--fail-on"), out);
+            case "data":
+                if (pos.size() != 1) throw new IllegalArgumentException("data needs <dir>");
+                return DataIntel.command(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), out);
             default:
                 throw new IllegalArgumentException("unknown command " + cmd);
         }

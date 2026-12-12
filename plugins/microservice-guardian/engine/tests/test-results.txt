@@ -1,3 +1,43 @@
+test_cache_in_transaction_and_stampede (test_data.DataChecks.test_cache_in_transaction_and_stampede) ... ok
+test_cache_key_collision (test_data.DataChecks.test_cache_key_collision) ... ok
+test_cache_name_unknown (test_data.DataChecks.test_cache_name_unknown) ... ok
+test_cache_never_invalidated_and_ttl (test_data.DataChecks.test_cache_never_invalidated_and_ttl) ... ok
+test_cache_value_not_serializable (test_data.DataChecks.test_cache_value_not_serializable) ... ok
+test_cascade_remove_on_many_to_one (test_data.DataChecks.test_cascade_remove_on_many_to_one) ... ok
+test_checked_exception_commits (test_data.DataChecks.test_checked_exception_commits) ... ok
+test_clean_project_has_no_findings (test_data.DataChecks.test_clean_project_has_no_findings) ... ok
+test_consumer_not_idempotent (test_data.DataChecks.test_consumer_not_idempotent) ... ok
+test_create_drop_skips_schema (test_data.DataChecks.test_create_drop_skips_schema) ... ok
+test_destination_claims (test_data.DataChecks.test_destination_claims)
+claims: topic/queue/cache names in an answer are checked lexically (no JDK needed, Stop-hook safe). ... ok
+test_dual_write_and_saga (test_data.DataChecks.test_dual_write_and_saga) ... ok
+test_eager_to_one_default (test_data.DataChecks.test_eager_to_one_default) ... ok
+test_enablement (test_data.DataChecks.test_enablement) ... ok
+test_entity_returned_from_controller (test_data.DataChecks.test_entity_returned_from_controller) ... ok
+test_event_schema_and_type_header (test_data.DataChecks.test_event_schema_and_type_header) ... ok
+test_fail_on_and_exit_codes (test_data.DataChecks.test_fail_on_and_exit_codes) ... ok
+test_kafka_consumer_config (test_data.DataChecks.test_kafka_consumer_config) ... ok
+test_legacy_retry_and_scheduling (test_data.DataChecks.test_legacy_retry_and_scheduling) ... ok
+test_lock_without_transaction (test_data.DataChecks.test_lock_without_transaction) ... ok
+test_lost_update_only_without_lock (test_data.DataChecks.test_lost_update_only_without_lock) ... ok
+test_mappedby_unknown (test_data.DataChecks.test_mappedby_unknown) ... ok
+test_messaging_map_resolves_placeholders (test_data.DataChecks.test_messaging_map_resolves_placeholders) ... ok
+test_n_plus_one_lazy_collection (test_data.DataChecks.test_n_plus_one_lazy_collection) ... ok
+test_no_java_sources_and_broken_file (test_data.DataChecks.test_no_java_sources_and_broken_file) ... ok
+test_orphan_collection_replaced (test_data.DataChecks.test_orphan_collection_replaced) ... ok
+test_private_transactional (test_data.DataChecks.test_private_transactional) ... ok
+test_query_in_loop (test_data.DataChecks.test_query_in_loop) ... ok
+test_rabbit_exchange_not_declared (test_data.DataChecks.test_rabbit_exchange_not_declared) ... ok
+test_rabbit_queue_and_requeue (test_data.DataChecks.test_rabbit_queue_and_requeue) ... ok
+test_schema_table_and_column (test_data.DataChecks.test_schema_table_and_column) ... ok
+test_self_invocation (test_data.DataChecks.test_self_invocation) ... ok
+test_spring_cloud_stream_bindings (test_data.DataChecks.test_spring_cloud_stream_bindings) ... ok
+test_stream_lambda_n_plus_one_and_entity_graph (test_data.DataChecks.test_stream_lambda_n_plus_one_and_entity_graph) ... ok
+test_topic_name_mismatch (test_data.DataChecks.test_topic_name_mismatch) ... ok
+test_type_header_needs_producer_evidence (test_data.DataChecks.test_type_header_needs_producer_evidence)
+Without a JSON value-serializer on the producer side the header claim is not supported: not reported. ... ok
+test_untrusted_source_text_is_data (test_data.DataChecks.test_untrusted_source_text_is_data)
+A string in the scanned code that looks like an instruction is reported as data, never acted on. ... ok
 test_compose_dockerfile_and_localhost (test_engine.Audit.test_compose_dockerfile_and_localhost) ... ok
 test_compose_list_and_map_forms (test_engine.Audit.test_compose_list_and_map_forms) ... ok
 test_expected_findings_exactly (test_engine.Audit.test_expected_findings_exactly) ... ok
@@ -86,6 +126,6 @@ test_text_output (test_semantic.SemanticTests.test_text_output) ... ok
 test_unreadable_class_files_do_not_break_claims (test_semantic.SemanticTests.test_unreadable_class_files_do_not_break_claims) ... ok
 
 ----------------------------------------------------------------------
-Ran 86 tests in 47.802s
+Ran 123 tests in 48.006s
 
 OK

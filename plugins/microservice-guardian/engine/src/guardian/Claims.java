@@ -77,6 +77,12 @@ final class Claims {
     static final Set<String> CONFIG_ROOTS = Set.of("server", "spring", "management", "logging", "eureka", "feign", "resilience4j", "jwt", "app", "info", "springdoc", "kafka", "redis");
     static final Set<String> PACKAGE_ROOTS = Set.of("com", "org", "net", "io", "java", "javax", "jakarta", "de", "edu", "gov", "tr", "uk", "me", "dev");
     static final Pattern DEPENDENCY = Pattern.compile("^([a-z][\\w-]*(?:\\.[\\w-]+)*):([a-z][\\w.-]*)(?::([\\w.-]+))?$");
+    /** A backticked name right after or before "topic", "queue", "exchange", "cache" (English or Turkish). */
+    static final Pattern DEST_BEFORE = Pattern.compile("(?iu)(?<!\\p{L})(topic|queue|exchange|cache|kuyru|önbelle)(?:'?\\p{L}{1,6})?\\s*$");
+    static final Pattern DEST_AFTER = Pattern.compile("(?iu)^\\s*(topic|queue|exchange|cache|kuyru|önbelle)");
+    static final Pattern DEST_NAME = Pattern.compile("[\\w.:-]{2,100}");
+    static final Pattern MESSAGING_LINE = Pattern.compile("(?i)topic|queue|exchange|cach|listener|send|routing|destination|binding|channel|stream");
+    static final Pattern STRING_LITERAL = Pattern.compile("\"([\\w.:-]{2,100})\"");
     static final Set<String> INHERITED = Set.of("toString", "equals", "hashCode", "getClass", "values", "valueOf", "name", "ordinal", "compareTo", "clone", "wait", "notify", "notifyAll");
     static final Set<String> SKIP_ENDPOINT_PREFIX = Set.of("/actuator", "/v3/api-docs", "/swagger", "/h2-console", "/error", "/login", "/logout", "/oauth2");
 
@@ -128,7 +134,10 @@ final class Claims {
                 while (b.find()) {
                     String s = b.group(1).strip();
                     String type = codeKind(s);
-                    if (type != null) put(found, new Claim(type, sentence.strip(), s.replaceAll("\\s*;$", ""), ln, false, null, null));
+                    String dest = destinationKind(sentence.substring(0, b.start()), sentence.substring(b.end()));
+                    if (dest != null && (type == null || type.equals("CONFIG_KEY")) && DEST_NAME.matcher(s).matches())
+                        put(found, new Claim("DESTINATION", sentence.strip(), dest + ":" + s, ln, false, null, null));
+                    else if (type != null) put(found, new Claim(type, sentence.strip(), s.replaceAll("\\s*;$", ""), ln, false, null, null));
                 }
             }
         }
@@ -137,6 +146,15 @@ final class Claims {
 
     private static void put(Map<String, Claim> found, Claim c) {
         if (found.size() < MAX_CLAIMS) found.putIfAbsent(c.type() + "|" + c.subject(), c);
+    }
+
+    static String destinationKind(String before, String after) {
+        Matcher m = DEST_BEFORE.matcher(before);
+        String w = m.find() ? m.group(1) : null;
+        if (w == null) { m = DEST_AFTER.matcher(after); w = m.find() ? m.group(1) : null; }
+        if (w == null) return null;
+        w = w.toLowerCase(Locale.ROOT);
+        return w.equals("kuyru") ? "queue" : w.equals("önbelle") ? "cache" : w;
     }
 
     static String codeKind(String s) {
@@ -301,6 +319,7 @@ final class Claims {
             case "METHOD": return method(c, ctx);
             case "CONFIG_KEY": return configKey(c, ctx);
             case "DEPENDENCY": return dependency(c, ctx);
+            case "DESTINATION": return destination(c, ctx);
             default: return new Result(c, Status.UNVERIFIED, null, "unknown claim type", false);
         }
     }
@@ -568,6 +587,45 @@ final class Claims {
         Verify.Result r = ctx.lookup(key);
         if (r.count("STRING") + r.count("CODE") > 0) return new Result(c, Status.UNVERIFIED, first(r, r.count("STRING") > 0 ? "STRING" : "CODE"), "read by code but not set in scanned configuration (a default, env var or profile may supply it)", false);
         return new Result(c, Status.UNVERIFIED, null, "not found in scanned configuration; Spring defaults, env vars, Config Server and profiles are not evaluated", false);
+    }
+
+    /**
+     * A Kafka/RabbitMQ destination or cache name: lexical, so it needs no JDK and fits the Stop hook budget. Present as a
+     * string literal or configuration value: SUPPORTED (its role is not checked). Absent, with a near-identical name present:
+     * CONTRADICTED but not blocking (another service may own the name). Absent otherwise: UNVERIFIED.
+     */
+    private static Result destination(Claim c, Context ctx) throws IOException {
+        String kind = c.subject().substring(0, c.subject().indexOf(':')), name = c.subject().substring(c.subject().indexOf(':') + 1);
+        Verify.Result r = ctx.lookup(name);
+        Pattern exact = Pattern.compile("(?<![\\w.-])" + Pattern.quote(name) + "(?![\\w.-])");
+        for (Verify.Hit h : r.hits) {
+            boolean literal = (h.kind().equals("STRING") || h.kind().equals("MAPPING")) && h.text().contains("\"" + name + "\"");
+            boolean config = h.kind().equals("CONFIG") && exact.matcher(h.text()).find();
+            if (literal || config) return new Result(c, Status.SUPPORTED, h.loc() + " | " + h.text(),
+                    "the name is in the scanned " + (literal ? "code" : "configuration") + "; that it is used as a " + kind + " is not checked here (run `data` for the messaging map)", false);
+        }
+        // near misses only among names on messaging or cache lines (not every string literal: "account_id" is no topic)
+        Set<String> names = new LinkedHashSet<>();
+        for (Verify.Source s : ctx.corpus().sources) {
+            boolean config = s.lowerName.endsWith(".properties") || s.lowerName.endsWith(".yml") || s.lowerName.endsWith(".yaml");
+            if (!s.javaLike && !config) continue;
+            String prev = "";
+            for (String line : s.text.split("\\r?\\n")) {
+                boolean context = MESSAGING_LINE.matcher(line).find() || config && MESSAGING_LINE.matcher(prev).find();
+                if (context && s.javaLike) { Matcher m = STRING_LITERAL.matcher(line); while (m.find() && names.size() < 50_000) names.add(m.group(1)); }
+                else if (context) { String v = line.replaceFirst("^[^=:]*[=:]\\s*", "").strip(); if (DEST_NAME.matcher(v).matches()) names.add(v); }
+                if (!line.isBlank()) prev = line;
+            }
+        }
+        names.remove(name);
+        String near = DataIntel.nearest(name, names);
+        if (near != null && DataIntel.distance(DataIntel.norm(name), DataIntel.norm(near)) > (name.length() <= 10 ? 1 : 2)) near = null;
+        if (near != null) {
+            Verify.Result nr = ctx.lookup(near);
+            String where = nr.hits.isEmpty() ? null : nr.hits.get(0).loc() + " | " + nr.hits.get(0).text();
+            return new Result(c, Status.CONTRADICTED, where, "no " + kind + " name \"" + name + "\" in the scanned code or configuration, but \"" + near + "\" is there; another service may still own \"" + name + "\"", false);
+        }
+        return new Result(c, Status.UNVERIFIED, null, "\"" + name + "\" is not in the scanned code or configuration; it may be built at runtime, set by environment or belong to another service", false);
     }
 
     /** Spring relaxed binding: case, dashes and underscores do not matter. */

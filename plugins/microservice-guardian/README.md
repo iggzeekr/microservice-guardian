@@ -1,8 +1,8 @@
-# Microservice Guardian v0.5.0
+# Microservice Guardian v0.6.0
 
-An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. Library and inherited methods are checked against the bytecode of the dependency versions the build really resolves (offline, from the local Maven repository), and an optional javac-based analysis resolves types, overloads, overrides and calls. It also extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
+An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. Library and inherited methods are checked against the bytecode of the dependency versions the build really resolves (offline, from the local Maven repository), and an optional javac-based analysis resolves types, overloads, overrides and calls. A data and messaging check finds JPA/Hibernate, transaction, cache and Kafka/RabbitMQ defects and risks. It also extracts root causes and cross-service timelines from logs, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
 
-The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies); the optional `semantic` command needs a JDK rather than a JRE. It reduces unsupported claims; it does not make hallucination impossible.
+The engine is local and read-only: it makes no network calls, writes no files and calls no models. The only requirement is Java 17+ (no external dependencies); the optional `semantic` and `data` commands need a JDK rather than a JRE. It reduces unsupported claims; it does not make hallucination impossible.
 
 ## What it does
 
@@ -13,6 +13,7 @@ The engine is local and read-only: it makes no network calls, writes no files an
 | `/microservice-guardian:audit` | Statically audits the system: Compose services without a Dockerfile, localhost settings that do not work in a container, hard-coded hosts, plain-text secrets in configuration, remote calls and message publishing inside `@Transactional`, sensitive endpoints the gateway exposes without a role check, and ports that bypass the gateway. |
 | `/microservice-guardian:verify` | Checks a draft answer's claims (`claims`), test and build results (`evidence`, `tests`) and single literals (`verify`): SUPPORTED, CONTRADICTED or UNVERIFIED, with `file:line` or the command and exit code as evidence. |
 | `/microservice-guardian:semantic` | Offline dependency tree per module (`deps`: parent and BOM versions, scopes, conflicts, unresolved artifacts, Spring Boot ↔ Java baseline) and javac analysis (`semantic`: compile errors such as invented methods or imports, deprecated API uses, implementations, overrides, callers and callees). |
+| `/microservice-guardian:data` | JPA/Hibernate mappings, N+1 and queries in loops, lazy loading through controllers, transaction boundaries and proxy self-invocation, locking, entity ↔ SQL schema, Spring cache names/keys/TTL/serialization, Kafka/RabbitMQ topic and schema matching, trusted packages, dead letters, idempotency, dual writes, sagas (`data`). |
 | `/microservice-guardian:review` | Reviews changes that span several repositories, together with the contract check and the audit. |
 | Hooks | PreToolUse: blocks raw reads of `.log` / `.jsonl` files and `logs/` folders. PostToolUse: after a test or build command, adds its verdict (exit code, counts, masked exit codes, failing tests). Stop: sends an answer back once when it claims passing tests without a fresh run, or names code, lines or output that do not exist. |
 | Agents | `log-analyst`, `java-reviewer`, `evidence-auditor` (read-only). |
@@ -58,9 +59,10 @@ java -jar engine/guardian.jar tests <project> [--fail-on-stale]
 java -jar engine/guardian.jar evidence <session.jsonl>|auto
 java -jar engine/guardian.jar deps <project> [--tree] [--fail-on high|medium|low]
 java -jar engine/guardian.jar semantic <project> [--module <name>] [--type <Name>] [--calls <Type.method>] [--fail-on errors|deprecations]
+java -jar engine/guardian.jar data <project> [--fail-on high|medium|low]
 ```
 
-Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch`, `audit --fail-on high`, `claims --fail-on contradicted|unverified`, `tests` (on failures), `tests --fail-on-stale`, `deps --fail-on medium` and `semantic --fail-on errors` exit with 1, so they can gate CI. `semantic` exits with 4 when no Java compiler is available. `claims` reads the text from stdin when `--text-file` is not given. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
+Every command accepts `--json` for machine-readable output. `contracts --fail-on-mismatch`, `audit --fail-on high`, `claims --fail-on contradicted|unverified`, `tests` (on failures), `tests --fail-on-stale`, `deps --fail-on medium`, `semantic --fail-on errors` and `data --fail-on high` exit with 1, so they can gate CI. `semantic` and `data` exit with 4 when no Java compiler is available. `claims` reads the text from stdin when `--text-file` is not given. For non-UTF-8 logs pass `--charset windows-1254` (or any charset); otherwise the operating system's code page is used as the fallback.
 
 ## Claim verification (`claims`)
 
@@ -76,6 +78,7 @@ The text is split into sentences; negated ("not", "there is no", "değil"), hypo
 | MEMBER (`` `Type.method()` ``) | declared in the type's file (record components count), or found in the bytecode of the type or its supertypes (library types, and project types that extend library types such as `JpaRepository`) | the library type and all its supertypes lack the method (blocking); a project type whose source and library supertypes lack it | several classes share the simple name, part of the hierarchy is missing, Lombok, project supertypes |
 | ENDPOINT (`PUT /inv/items/{sku}`) | a controller maps that method and path | the path exists only with other methods; no endpoint matches (not blocking) | only a prefix differs (gateway?) |
 | CONFIG_KEY (`` `server.port` ``) | set in properties/YAML (nested YAML, relaxed binding) | – | not set (defaults, env vars, profiles are not evaluated) |
+| DESTINATION (`` the `order-created` topic ``, `` `invoices` kuyruğu ``, `` `products` cache ``) | the name is a string literal or configuration value in the scan (its role is not checked) | only a near-identical name exists on a messaging or cache line (not blocking) | not found (runtime names, env vars, other services) |
 | DEPENDENCY (`` `group:artifact[:version]` ``) | in a module's resolved tree (direct or transitive), or a module of the build | the build resolves another version; absent from a complete Maven tree (not blocking) | the tree has unresolved artifacts, or the build is Gradle |
 
 Library members report their overloads and deprecation ("deprecated for removal"); argument types are not matched, so a SUPPORTED member can still be called with the wrong arguments (`semantic` catches that). Without `--transcript`, test claims are checked against the JUnit XML reports. Without a Maven/Gradle project in the folder, repository claims stay UNVERIFIED.
@@ -106,6 +109,24 @@ Accuracy check on a real five-module Spring Boot 4.1 project: the compile+runtim
 On the five-module project above, `semantic` compiled every module with 0 errors in 0.5–1.9 s per module, which also confirms that the resolved classpath is complete.
 
 Why the JDK compiler and not JavaParser: javac is already in every JDK, so the engine stays free of third-party code and licences, and it resolves types, overloads and generics exactly as the real build does. JavaParser (dual-licensed Apache-2.0 / LGPL-3.0) with its symbol solver would add third-party jars to a dependency-free engine and re-implement the same rules.
+
+## Data and messaging (`data`)
+
+`data` parses every `.java` file with javac (parse only: no classpath, no annotation processors, nothing written), reads `src/main/resources` properties/YAML (placeholders resolved, default profile first) and `.sql` scripts, and builds an index of entities, repositories, beans, cache operations, producers and consumers. Each finding is a **DEFECT** (decided from code and configuration) or a **RISK** (depends on data, load or infrastructure), with `file:line` evidence and a fix.
+
+| Area | Findings |
+|---|---|
+| JPA mapping | `JPA_MAPPEDBY_UNKNOWN`, `JPA_CASCADE_REMOVE_SHARED` (REMOVE/ALL on `@ManyToOne`/`@ManyToMany`), `JPA_ORPHAN_COLLECTION_REPLACED`, `JPA_EAGER_TO_ONE` |
+| JPA usage | `JPA_N_PLUS_ONE` (lazy association read per element of a loop or stream; not reported with `@EntityGraph`, `JOIN FETCH` or `@BatchSize`), `JPA_QUERY_IN_LOOP`, `JPA_WRITE_IN_LOOP`, `JPA_JSON_CYCLE`, `JPA_LAZY_SERIALIZATION` (entity with lazy associations returned by a controller with `open-in-view=false`), `JPA_ENTITY_IN_API` |
+| Transactions and locking | `PROXY_SELF_INVOCATION` (`@Transactional`, `@Cacheable`, `@Async`, `@Retryable` … called on `this`), `PROXY_ANNOTATION_IGNORED` (private/static/final), `TX_CHECKED_EXCEPTION_COMMITS`, `JPA_LOCK_WITHOUT_TRANSACTION` (a `@Lock` query outside any transaction, following private helpers to their callers), `JPA_LOST_UPDATE` (numeric state changed without `@Version` or a pessimistic lock) |
+| Schema | `SCHEMA_TABLE_MISSING`, `SCHEMA_COLUMN_MISSING`: entities against `CREATE`/`ALTER TABLE` in `schema.sql` or Flyway `V*__*.sql` (applied in version order), Spring's snake_case naming and `<field>_id` join columns. HIGH with `ddl-auto=validate`/`none` or a migration tool; skipped with `create`, `create-drop` or `update` |
+| Spring | `CACHING_NOT_ENABLED`, `ASYNC_NOT_ENABLED`, `SCHEDULING_NOT_ENABLED`, `RETRY_NOT_ENABLED` (Spring Framework 7 `@Retryable` needs `@EnableResilientMethods`; spring-retry needs `@EnableRetry`) |
+| Cache | `CACHE_KEY_COLLISION` (default keys of methods with the same parameters in one cache), `CACHE_NAME_UNKNOWN` (evicting a cache nothing reads, with the near name), `CACHE_NEVER_INVALIDATED`, `CACHE_NO_TTL`, `CACHE_VALUE_NOT_SERIALIZABLE` (Redis with the JDK serializer), `CACHE_CHANGED_BEFORE_COMMIT`, `CACHE_STAMPEDE` |
+| Messaging | `TOPIC_NAME_MISMATCH`, `TOPIC_WITHOUT_CONSUMER` / `TOPIC_WITHOUT_PRODUCER`, `EVENT_SCHEMA_MISMATCH` (consumer fields the producer never sends, or with another type), `KAFKA_TYPE_HEADER_MISMATCH`, `KAFKA_UNTRUSTED_PACKAGE`, `KAFKA_POISON_PILL` (no `ErrorHandlingDeserializer`), `KAFKA_NO_DEAD_LETTER`, `RABBIT_QUEUE_NOT_DECLARED`, `RABBIT_EXCHANGE_NOT_DECLARED`, `RABBIT_REQUEUE_LOOP`, `CONSUMER_NOT_IDEMPOTENT` (side effects found through the handler's calls, no duplicate check), `DUAL_WRITE` (database write and publish without an outbox), `SAGA_NO_COMPENSATION` |
+
+Producers are `KafkaTemplate.send`, `RabbitTemplate.convertAndSend` and `StreamBridge.send`; consumers are `@KafkaListener`, `@RabbitListener` and Spring Cloud Stream function bindings. Topic names are resolved from literals, constants (including concatenation), `@Value` fields and `${…}` placeholders; names that are only known at runtime are listed in the notes and not matched. When the scan sees only one side of a topic, nothing is reported about the other side. The Kafka error-handling checks (trusted packages, `ErrorHandlingDeserializer`, dead letters) apply to `@KafkaListener` consumers; for Spring Cloud Stream bindings the binder's retry, DLQ and conversion settings are not checked, and the notes say so.
+
+On the five-module Spring Boot 4.1 project used above, `data` reported **no findings** in about 0.3 s (33 files): its entities match `schema.sql`, the `@Lock` query runs only inside `@Transactional` methods, and lazy associations are not serialized. Three faults injected into a copy (a `@Transactional` removed, a column renamed in `schema.sql`, a repository query added inside a loop) were each reported once, at the right line.
 
 ## Test and build verification (`tests`, `evidence`)
 
@@ -185,6 +206,7 @@ On Linux/macOS (and Git Bash): `sh engine/build.sh`. The tests need Python 3, wh
 
 ## Limits
 
+- `data` works on parse trees without types: receivers are typed from fields, parameters and locals, so calls on values returned by chains or lambdas are partly missed (false negatives). It does not run queries, validate JPQL, read Liquibase changelogs, evaluate profiles or environment variables, or see code outside the scanned folder; RISK findings need confirmation under real data or load.
 - `verify`, `endpoints`, `contracts` and the checks of project symbols in `claims` are lexical. Library and inherited members are resolved from bytecode; full type resolution needs `semantic` (a JDK and a few seconds per module), which the Stop hook does not run.
 - `deps` resolves offline: profiles are not activated, repositories and mirrors are not consulted, and Gradle builds are only partly understood. Snapshot timestamps and relocations are not handled.
 - Classes are found by simple name through the project's imports; when several jars have a class with that name (for example Jackson 2 and 3 `ObjectMapper`), the claim lists all of them instead of choosing.

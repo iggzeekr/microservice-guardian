@@ -4,7 +4,7 @@
 
 Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It checks the claims an AI agent makes ("all tests pass", "`OrderService.refund()` handles this", "see `PaymentClient.java:42`") against the repository and the commands the session really ran, reads logs without leaking secrets, checks that services actually agree on their APIs, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review. It reduces unsupported claims; it does not make hallucination impossible.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 86 end-to-end](https://img.shields.io/badge/tests-86%20end--to--end-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 123 end-to-end](https://img.shields.io/badge/tests-123%20end--to--end-brightgreen)
 
 ## What it does
 
@@ -15,10 +15,11 @@ Guardian gives Claude a small, deterministic engine to lean on instead of guessi
 | 🛡️ **Audit** | Finds Compose services with no Dockerfile, `localhost` settings a container can't use, hard-coded hosts, plain-text secrets, remote calls inside `@Transactional`, and sensitive endpoints the gateway exposes without a role check. |
 | ✅ **Verify** | Marks every claim in a draft SUPPORTED, CONTRADICTED or UNVERIFIED: classes, methods, `file:line`, endpoints, config keys, dependencies, quoted tool output and test/build results, with `file:line` or the command and exit code as evidence. |
 | 🧬 **Semantic** | Resolves each module's dependency tree offline from the local Maven repository, checks library methods against the bytecode of the versions really used (so an invented `RestClient.fetchJson()` is caught), and runs the JDK's own compiler for compile errors, deprecated APIs, implementations, overrides and call graphs. |
+| 🗄️ **Data** | Finds JPA/Hibernate and messaging problems from source and configuration: `mappedBy` typos, entities that do not match `schema.sql` or Flyway, N+1 and queries in loops, lazy loading after the transaction, `@Transactional` self-calls, locks outside a transaction, cache key collisions and missing `@EnableCaching`, Kafka topics that nobody consumes, untrusted JSON packages, consumers without a duplicate check, dual writes. |
 | 🧪 **Tests** | Reads the test and build commands the session ran (exit codes, runner summaries, exit codes hidden by pipes, filtered runs, edits made afterwards) and JUnit XML reports (failed, skipped, stale). |
 | 🚧 **Hooks** | Keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when it claims passing tests without a fresh run or names code that does not exist. |
 
-Everything runs locally and read-only: no network calls, no file writes, no model calls. The only requirement is Java 17+ (a JDK for the optional `semantic` command).
+Everything runs locally and read-only: no network calls, no file writes, no model calls. The only requirement is Java 17+ (a JDK for the optional `semantic` and `data` commands).
 
 ## Install
 
@@ -35,6 +36,7 @@ Start a new session, then ask naturally ("why did checkout fail in these logs?",
 /microservice-guardian:diagnose   /microservice-guardian:contracts
 /microservice-guardian:audit      /microservice-guardian:verify
 /microservice-guardian:semantic   /microservice-guardian:review
+/microservice-guardian:data
 ```
 
 ## Example: auditing a real project
@@ -68,6 +70,7 @@ echo "All tests pass. Retries use \`InventoryClient.cancel()\`." | java -jar eng
 java -jar engine/guardian.jar tests . --fail-on-stale
 java -jar engine/guardian.jar deps <project> --fail-on medium
 java -jar engine/guardian.jar semantic <project> --calls OrderService.refund
+java -jar engine/guardian.jar data <project> --fail-on high
 ```
 
 Add `--json` to any command for machine-readable output.

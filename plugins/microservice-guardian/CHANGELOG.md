@@ -2,6 +2,26 @@
 
 All notable changes to Microservice Guardian. Versions follow the roadmap in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 0.6.0 — Spring data and messaging intelligence
+
+### Added
+- `data <dir>`: JPA/Hibernate, transaction, schema, Spring cache and Kafka/RabbitMQ checks over javac parse trees (parse only: no classpath, no annotation processors, nothing written), `src/main/resources` properties/YAML and SQL scripts. Every finding is a DEFECT (decided from code and configuration) or a RISK (depends on data, load or infrastructure), with severity, `file:line` evidence and a fix. `--fail-on high|medium|low`; exit code 4 without a JDK.
+  - JPA: unknown `mappedBy`, REMOVE/ALL cascade on shared associations, replaced `orphanRemoval` collections, default EAGER to-one, N+1 through lazy associations in loops and stream lambdas (not with `@EntityGraph`, `JOIN FETCH`, `@BatchSize`), queries and writes in loops, JSON cycles and lazy associations in entities returned by controllers (`open-in-view` aware), `@Lock` queries outside a transaction (private helpers followed to their callers), lost updates without `@Version` or a lock.
+  - Schema: entity tables and columns (snake_case naming, `<field>_id` join columns, `@Table`/`@Column`/`@JoinColumn`) against `CREATE`/`ALTER TABLE` in `schema.sql` and Flyway migrations in version order; severity from `ddl-auto` and the migration tool, skipped for `create`/`create-drop`/`update`.
+  - Transactions and proxies: self-invocation of `@Transactional` (lost transaction or ignored attributes such as `REQUIRES_NEW`), `@Cacheable`, `@CachePut`, `@CacheEvict`, `@Async`, `@Retryable`; proxy annotations on private/static/final methods; checked exceptions that commit.
+  - Enablement: `@EnableCaching`, `@EnableAsync`, `@EnableScheduling`, `@EnableRetry` (spring-retry) and `@EnableResilientMethods` (Spring Framework 7 `@Retryable`, chosen from the import).
+  - Cache: default-key collisions, evicting unknown caches (with the near name), caches never invalidated, Redis without TTL, non-Serializable values with the JDK serializer, cache changes before commit, stampede without `sync`.
+  - Messaging: producer/consumer map (`KafkaTemplate`, `RabbitTemplate`, `StreamBridge`, `@KafkaListener`, `@RabbitListener`, Spring Cloud Stream function bindings) with constants, `@Value` fields and placeholders resolved; topic near-misses, one-sided topics, event schema differences, type-header mismatches, untrusted JSON packages, poison pills, missing dead letters, undeclared Rabbit queues and exchanges, requeue loops, consumers without a duplicate check, dual writes without an outbox, sagas without compensation.
+- `claims`: DESTINATION claims — a backticked name next to "topic", "queue", "exchange", "cache", "kuyruk" or "önbellek" (Turkish inflections included) is checked lexically against string literals and configuration values. A near-identical name on a messaging or cache line makes it CONTRADICTED (never blocking). No JDK needed, so the Stop hook can use it.
+- `data` skill; `review` skill, `verify` skill and `java-reviewer` agent updated.
+- 37 new end-to-end tests (`engine/tests/test_data.py`): one synthetic project per area, a corrected twin that must give no finding, Spring Cloud Stream, a broken source file, an empty folder, `--fail-on` exit codes and instruction-like text in scanned code.
+
+### Changed
+- `KAFKA_TYPE_HEADER_MISMATCH` is reported only when the producer module is configured with a JSON value serializer that adds type headers.
+
+### Not changed
+- No network access, no file writes, no model calls, no third-party dependencies, MIT license. Existing commands and their output are unchanged; the claim types of 0.5.0 are extracted as before, except that a backticked name next to one of the words above is now a DESTINATION claim instead of a CONFIG_KEY claim.
+
 ## 0.5.0 — Semantic Java analysis
 
 ### Added

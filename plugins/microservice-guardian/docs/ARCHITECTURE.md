@@ -28,6 +28,8 @@ engine/src/guardian/
   ClassFile.java     class-file reader (hierarchy, members, deprecation)
   Classpath.java     index of dependency jars, module classes and the JDK image; inherited-method lookup
   Semantic.java      optional javac attribution: errors, deprecations, hierarchy, overrides, call graph
+  JavaIndex.java     optional javac parse-only index: types, annotations, fields, methods, calls, loops, config, SQL files
+  DataIntel.java     JPA/transaction/schema/cache/messaging checks over JavaIndex (DEFECT vs RISK)
   SpringModel.java   Spring endpoints, Feign/HTTP-interface clients, config, contracts
   Audit.java         system audit (Compose, config secrets, transactions, gateway)
   LogScanner.java    redacted log analysis, root causes, trace timelines
@@ -36,7 +38,7 @@ engine/src/guardian/
   Json.java, MiniYaml.java, TextFiles.java   dependency-free helpers
 ```
 
-Dependencies point one way: hooks and CLI → Claims → (Evidence, TestReports, Verify, SpringModel, BuildModel, Classpath) → (Commands, ClassFile, Lexer, TextFiles, Redactor, Json). `Semantic` sits beside Claims and is only loaded by the `semantic` command, so the hooks never touch `jdk.compiler` and still run on a JRE. Nothing below the hooks knows about Claude Code except `Evidence`, which reads the transcript format, and the hook classes, which read and write the hook JSON.
+Dependencies point one way: hooks and CLI → Claims → (Evidence, TestReports, Verify, SpringModel, BuildModel, Classpath) → (Commands, ClassFile, Lexer, TextFiles, Redactor, Json). `Semantic`, `JavaIndex` and `DataIntel` sit beside Claims and are only loaded by the `semantic` and `data` commands, so the hooks never touch `jdk.compiler` and still run on a JRE. Nothing below the hooks knows about Claude Code except `Evidence`, which reads the transcript format, and the hook classes, which read and write the hook JSON.
 
 ## Data flow of the Stop gate
 
@@ -85,6 +87,10 @@ The MIT engine stays complete on its own. Planned extension seams, without remov
 
 The JDK API keeps the engine dependency-free and gives the answers the build itself would give. Its cost, needing a JDK, is contained: only `semantic` uses it, and it reports exit code 4 instead of failing when the compiler is missing. Annotation processors are disabled by default because they execute dependency code.
 
+## Decision: parse trees without attribution for `data` (v0.6.0)
+
+The data and messaging checks need annotations, fields, call sites and loop structure across all modules at once, not resolved types. javac's parser gives exact trees for every Java version and costs ~0.3 s for a small system, while attribution needs each module's classpath and a few seconds per module. Receivers are typed from declarations (fields, parameters, locals, loop variables, lambda parameters of `stream()`/`forEach`), and every rule that would need more is written to prefer a miss over a false alarm. Findings that depend on runtime conditions are labelled RISK. Topic, queue and cache names in `claims` are checked lexically instead, so the Stop hook stays fast and JRE-compatible.
+
 ## Decision: offline resolution
 
 The engine never downloads artifacts or runs Maven/Gradle; that would need network access and run third-party build code. The price is precision at the edges (profiles, mirrors, relocations, Gradle script logic). Absence is only concluded for Maven trees in which every artifact was found locally; otherwise the verdict stays UNVERIFIED. Measured on a five-module Spring Boot 4.1 project: the resolved compile+runtime set matched the jars in each Spring Boot fat jar's `BOOT-INF/lib` exactly.
@@ -96,7 +102,7 @@ The engine never downloads artifacts or runs Maven/Gradle; that would need netwo
 |---|---|---|
 | 0.4.0 | Anti-hallucination enforcement, test and build verification | done |
 | 0.5.0 | Semantic Java analysis (types, overloads, inheritance, Maven/Gradle classpath, version compatibility) | done |
-| 0.6.0 | JPA/Hibernate, Redis/cache, Kafka/RabbitMQ intelligence | planned |
+| 0.6.0 | JPA/Hibernate, Redis/cache, Kafka/RabbitMQ intelligence | done |
 | 0.7.0 | Root cause correlation across services, dependency and impact analysis | planned |
 | 0.8.0 | Kubernetes/OpenShift manifests, configuration precedence, security | planned |
 | 0.9.0 | Incremental indexing, token budgets, hallucination benchmark (≥100 scenarios, Guardian on/off) | planned |

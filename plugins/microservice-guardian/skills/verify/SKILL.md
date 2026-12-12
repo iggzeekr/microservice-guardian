@@ -23,7 +23,7 @@ The session transcript path is the `transcript_path` Claude Code passes to hooks
 | CONTRADICTED | the evidence says otherwise: a missing method on a declared type or on a library type and its supertypes (bytecode of the resolved version), a dependency version the build does not resolve, a line past the end of the file, a wrong HTTP method, a failed or zero-test run, a wrong test count, quoted output that appears in no tool result |
 | UNVERIFIED | the evidence needed is missing: no test run, a stale run (code edited afterwards), a focused run claimed as "all tests", a masked exit code, a library missing from the local repository or a class name shared by several jars |
 
-Claim types: TEST_RESULT, BUILD_RESULT, QUOTED_OUTPUT, FILE_LOCATION, TYPE, MEMBER (`Type.method()`), METHOD, ENDPOINT (`GET /path`), CONFIG_KEY (relaxed binding), DEPENDENCY (`group:artifact`). Negated, hypothetical and proposal sentences ("add a `RefundService`", "tests should pass") are not claims. `--fail-on contradicted|unverified` exits with 1 for CI.
+Claim types: TEST_RESULT, BUILD_RESULT, QUOTED_OUTPUT, FILE_LOCATION, TYPE, MEMBER (`Type.method()`), METHOD, ENDPOINT (`GET /path`), CONFIG_KEY (relaxed binding), DEPENDENCY (`group:artifact`), DESTINATION (a backticked name next to "topic", "queue", "exchange", "cache", "kuyruk" or "önbellek"; a near-identical name in the code makes it CONTRADICTED, never blocking). Negated, hypothetical and proposal sentences ("add a `RefundService`", "tests should pass") are not claims. `--fail-on contradicted|unverified` exits with 1 for CI.
 
 ## 2. Single symbols, strings and config keys
 

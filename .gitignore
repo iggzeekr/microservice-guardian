@@ -1,0 +1,7 @@
+plugins/microservice-guardian/engine/classes/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+*.iml
+.DS_Store

@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: order-service
+server:
+  port: 8091
+services:
+  inventory:
+    url: ${INVENTORY_URL:http://localhost:8092/inv}

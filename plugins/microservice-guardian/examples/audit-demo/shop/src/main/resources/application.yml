@@ -1,0 +1,15 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: shop
+  datasource:
+    url: jdbc:postgresql://localhost:5432/shop
+    password: ${DB_PASSWORD}
+  kafka:
+    bootstrap-servers: localhost:9092
+  data:
+    redis:
+      host: ${DB_HOST:localhost}
+payment:
+  api-key: sk_demo_0123456789abcdef

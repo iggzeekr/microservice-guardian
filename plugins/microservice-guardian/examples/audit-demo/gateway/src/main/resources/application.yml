@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      routes:
+        - id: shop
+          uri: lb://shop
+          predicates:
+            - Path=/shop/**
+          filters:
+            - StripPrefix=1
+        - id: ghost
+          uri: lb://ghost-service
+          predicates:
+            - Path=/ghost/**
+jwt:
+  secret: ${JWT_SECRET}
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/

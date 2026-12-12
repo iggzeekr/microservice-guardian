@@ -1,0 +1,54 @@
+GUARDIAN LOG EVIDENCE v0.3.0 (evidence, not a root-cause verdict)
+scanned=3 skipped=0 records=6 events=6 groups=5 capped=false omittedEvents=0
+
+== EVENT GROUPS (ERROR/FATAL first, then by count) ==
+
+[1] ERROR SocketTimeoutException count=2 service=payment-service
+    exception: RetryableException -> root cause SocketTimeoutException: Read timed out
+    first app frame: example.PaymentClient.transfer(PaymentClient.java:31)
+    time: first=2026-12-01T10:00:00Z last=2026-12-01T10:00:01Z
+    traces: abc12345
+    payment-service/payment.log:1 | 2026-12-01T10:00:00Z ERROR traceId=abc12345 feign.RetryableException: Read timed out
+      payment-service/payment.log:2 |     at example.PaymentClient.transfer(PaymentClient.java:31)
+      payment-service/payment.log:3 | Caused by: java.net.SocketTimeoutException: Read timed out
+
+[2] ERROR SQLTransientConnectionException count=1 service=account-service
+    exception: SQLTransientConnectionException: Pool timeout password=[REDACTED] customerNo=[REDACTED] email=[EMAIL]
+    first app frame: example.AccountRepository.find(AccountRepository.java:21)
+    time: first=2026-12-01T10:00:00Z
+    traces: abc12345
+    account-service/account.log:1 | 2026-12-01T10:00:00Z ERROR traceId=abc12345 java.sql.SQLTransientConnectionException: Pool timeout password=[REDACTED] customerNo=[REDACTED] email=[EMAIL]
+      account-service/account.log:2 |     at example.AccountRepository.find(AccountRepository.java:21)
+
+[3] ERROR SocketTimeoutException count=1 service=order-service
+    exception: RetryableException -> root cause SocketTimeoutException: Read timed out
+    first app frame: demo.order.OrderService.place(OrderService.java:44)
+    time: first=2026-12-01T10:00:02.100Z
+    traces: abc12345
+    order-service/order.jsonl:2 | 2026-12-01T10:00:02.100Z ERROR [order-service] Order failed card=[CARD] token=[REDACTED]
+      order-service/order.jsonl:2 stack[0] | feign.RetryableException: Read timed out executing POST http://payment/transfer
+      order-service/order.jsonl:2 stack[1] | 	at demo.order.OrderService.place(OrderService.java:44)
+      order-service/order.jsonl:2 stack[2] | Caused by: java.net.SocketTimeoutException: Read timed out
+
+[4] WARN no exception count=1 service=account-service
+    time: first=2026-12-01T10:01:00Z
+    traces: other1234
+    account-service/account.log:3 | 2026-12-01T10:01:00Z WARN traceId=other1234 Slow query
+
+[5] WARN no exception count=1 service=order-service
+    time: first=2026-12-01T09:59:59.900Z
+    traces: abc12345
+    order-service/order.jsonl:1 | 2026-12-01T09:59:59.900Z WARN [order-service] Calling payment for order 1734012345678, customerNo=[REDACTED]
+
+== TRACE TIMELINES (log timestamp order; clock skew, async work and buffering can reorder; a shared id is not proof of causation) ==
+
+trace abc12345 | services: account-service, order-service, payment-service | records: 5
+  2026-12-01T09:59:59.900Z   order-service      WARN  order-service/order.jsonl:1 | Calling payment for order 1734012345678, customerNo=[REDACTED]
+  2026-12-01T10:00:00Z       account-service    ERROR account-service/account.log:1 | SQLTransientConnectionException: Pool timeout password=[REDACTED] customerNo=[REDACTED] email=[EMAIL]
+  2026-12-01T10:00:00Z       payment-service    ERROR payment-service/payment.log:1 | SocketTimeoutException: Read timed out
+  2026-12-01T10:00:01Z       payment-service    ERROR payment-service/payment.log:4 | SocketTimeoutException: Read timed out
+  2026-12-01T10:00:02.100Z   order-service      ERROR order-service/order.jsonl:2 | SocketTimeoutException: Read timed out
+  earliest ERROR in this trace: account-service at account-service/account.log:1 (tied with payment-service at the same timestamp: order is ambiguous) — a lead to check, not a verdict
+
+== EVIDENCE GAPS ==
+- masking covers common secrets and personal data only; review output before sharing it further.

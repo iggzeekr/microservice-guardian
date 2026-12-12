@@ -1,0 +1,3 @@
+spring:
+  datasource:
+    password: test-only-password

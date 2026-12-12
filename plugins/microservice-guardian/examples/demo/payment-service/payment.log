@@ -1,0 +1,6 @@
+2026-12-01T10:00:00Z ERROR traceId=abc12345 feign.RetryableException: Read timed out
+    at example.PaymentClient.transfer(PaymentClient.java:31)
+Caused by: java.net.SocketTimeoutException: Read timed out
+2026-12-01T10:00:01Z ERROR traceId=abc12345 feign.RetryableException: Read timed out
+    at example.PaymentClient.transfer(PaymentClient.java:31)
+Caused by: java.net.SocketTimeoutException: Read timed out

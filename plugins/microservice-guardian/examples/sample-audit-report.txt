@@ -1,0 +1,63 @@
+GUARDIAN AUDIT v0.3.0 (static, read-only: deployment, configuration, transactions, gateway exposure)
+scanned: compose=1 config=3 java=6
+
+[1] HIGH   COMPOSE_LOCALHOST_CONFIG  shop/src/main/resources/application.yml:10
+    Compose service shop (docker-compose.yml) runs this module in a container, but spring.kafka.bootstrap-servers points at localhost and nothing in the service's environment overrides it; inside a container localhost is the container itself
+    evidence: spring.kafka.bootstrap-servers: localhost:9092
+    fix: add SPRING_KAFKA_BOOTSTRAPSERVERS=<service-name>... to the service's environment, or use a ${VAR:localhost} placeholder and set VAR
+
+[2] HIGH   COMPOSE_MISSING_DOCKERFILE  docker-compose.yml:10
+    1 service(s) build from a context that has no Dockerfile, so `docker compose up --build` fails: registry (registry/Dockerfile)
+    fix: add the Dockerfile to each build context, point build.dockerfile at the right file, or use image: instead of build:
+
+[3] HIGH   CONFIG_SECRET  shop/src/main/resources/application.yml:15
+    payment.api-key has a plain-text value in 1 file(s); anyone with read access to the repository can use it (for a signing key: forge tokens)
+    evidence: payment.api-key -> value hidden (24 chars)
+    fix: read it from the environment or a secret store: payment.api-key: ${PAYMENT_APIKEY} and rotate the exposed value
+
+[4] HIGH   GATEWAY_SENSITIVE_PUBLIC  shop/src/main/java/demo/shop/PublicController.java:9
+    PUT /shop/public/stock/{sku}/update (PublicController.updateStock()) is reachable through gateway route shop without authentication
+    evidence: @PutMapping("/stock/{sku}/update")
+    fix: require authentication for this path at the gateway and an explicit role check in the service
+
+[5] HIGH   HARDCODED_HOST  gateway/src/main/java/demo/gateway/RedisConfig.java:6
+    host "localhost" is hard-coded in Java, so no property or environment variable can change it; this module runs in Compose, where localhost is the container itself
+    evidence: return new LettuceConnectionFactory("localhost", 6379);
+    fix: inject the host from configuration (e.g. use Spring Boot's auto-configured connection, or @Value("${...host}")) instead of a literal
+
+[6] HIGH   TX_REMOTE_CALL  shop/src/main/java/demo/shop/OrderService.java:21
+    OrderService.placeOrder() runs in a database transaction and makes remote calls: paymentClient.charge(). A DB connection stays open for the whole remote round trip; a rollback undoes the local writes but not the remote side effects, and local state written before the call is not visible to anyone until the method returns
+    evidence: paymentClient.charge(id);
+    fix: keep remote calls outside the transaction: commit each local step on its own (separate @Transactional methods or a TransactionTemplate), and make the remote operation idempotent or compensatable
+
+[7] MEDIUM COMPOSE_BYPASSES_GATEWAY  docker-compose.yml:18
+    1 service(s) behind the gateway also publish a host port, so their APIs can be called directly without the gateway's authentication: shop (8082:8082)
+    fix: drop the ports: mapping (services still reach each other on the Compose network) or use expose:, or enforce authentication in each service
+
+[8] MEDIUM GATEWAY_OWNER_ID_IN_PATH  shop/src/main/java/demo/shop/ShopController.java:17
+    GET /shop/orders/user/{userId} (ShopController.byUser()) takes the owner's id from the URL and does not read the caller's identity, so any user with a valid token can read another user's data by changing it
+    evidence: @GetMapping("/user/{userId}")
+    fix: take the user from the authenticated identity (Principal, or the header the gateway sets) and compare it with the path id
+
+[9] MEDIUM GATEWAY_SENSITIVE_NO_ROLE  shop/src/main/java/demo/shop/ShopController.java:10
+    POST /shop/orders/{id}/refund (ShopController.refund()) is open to any authenticated user through route shop: the gateway only checks that a token is valid and the handler has no @PreAuthorize/@Secured/@RolesAllowed
+    evidence: @PostMapping("/{id}/refund")
+    fix: restrict it to the roles or internal callers that need it (role check at the gateway or method security in the service), or do not route it at all if only other services call it
+
+[10] MEDIUM GATEWAY_UNKNOWN_SERVICE  gateway/src/main/resources/application.yml:14
+    route ghost forwards to lb://ghost-service but no module in the scan has that spring.application.name
+    fix: check the service name (Eureka registers spring.application.name, case-insensitive)
+
+[11] MEDIUM TX_MESSAGE_IN_TX  shop/src/main/java/demo/shop/OrderService.java:27
+    OrderService.announce() publishes messages inside a database transaction: kafkaTemplate.send(). The message is sent even if the transaction later rolls back (dual write), unless broker and DB transactions are synchronized
+    evidence: kafkaTemplate.send("orders", String.valueOf(id));
+    fix: use a transactional outbox, or publish after commit with @TransactionalEventListener(phase = AFTER_COMMIT)
+
+[12] LOW    COMPOSE_SECRET  docker-compose.yml:20
+    2 plain-text secret(s) in Compose environment: SPRING_DATASOURCE_PASSWORD (shop), POSTGRES_PASSWORD (db)
+    fix: use an .env file kept out of version control (${VAR}) or Compose secrets; fine for a local-only demo stack
+
+SUMMARY HIGH=6 MEDIUM=5 LOW=1
+NOT CHECKED: Spring profiles other than those Compose activates, env_file contents, Kubernetes manifests and Config Server/Vault values were not read
+NOT CHECKED: gateway authorization is inferred from code patterns; Spring Security rules are not evaluated per path
+NOT CHECKED: transaction checks follow fields of known client types; calls through helper methods or other beans are not traced

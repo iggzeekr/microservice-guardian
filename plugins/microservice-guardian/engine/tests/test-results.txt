@@ -1,0 +1,45 @@
+python : test_compose_dockerfile_and_localhost (__main__.Audit.test_compose_dockerfile_and_localhost) ... ok
+At line:8 char:1
++ python engine\tests\test_engine.py 2> "$env:TEMP\tr.txt"; $t=Get-Cont ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_compose_do...calhost) ... ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_compose_list_and_map_forms (__main__.Audit.test_compose_list_and_map_forms) ... ok
+test_expected_findings_exactly (__main__.Audit.test_expected_findings_exactly) ... ok
+test_fail_on_threshold (__main__.Audit.test_fail_on_threshold) ... ok
+test_gateway_exposure (__main__.Audit.test_gateway_exposure) ... ok
+test_hardcoded_host_ignores_comments_and_value_defaults (__main__.Audit.test_hardcoded_host_ignores_comments_and_value_
+defaults) ... ok
+test_properties_routes_and_no_auth (__main__.Audit.test_properties_routes_and_no_auth) ... ok
+test_secrets_masked_and_placeholders_ignored (__main__.Audit.test_secrets_masked_and_placeholders_ignored) ... ok
+test_transactions (__main__.Audit.test_transactions) ... ok
+test_version_and_usage (__main__.Cli.test_version_and_usage) ... ok
+test_demo_project_endpoints (__main__.ContractTests.test_demo_project_endpoints) ... ok
+test_fail_on_mismatch_exit_code (__main__.ContractTests.test_fail_on_mismatch_exit_code) ... ok
+test_statuses (__main__.ContractTests.test_statuses) ... ok
+test_wrong_target_and_shared_api_interface (__main__.ContractTests.test_wrong_target_and_shared_api_interface) ... ok
+test_decisions (__main__.HookTests.test_decisions) ... ok
+test_escape_hatch_and_fail_open (__main__.HookTests.test_escape_hatch_and_fail_open) ... ok
+test_chain_dedup_and_root_cause (__main__.Logs.test_chain_dedup_and_root_cause) ... ok
+test_compose_prefix_and_boot_trace (__main__.Logs.test_compose_prefix_and_boot_trace) ... ok
+test_cross_service_timeline (__main__.Logs.test_cross_service_timeline) ... ok
+test_empty_dir (__main__.Logs.test_empty_dir) ... ok
+test_json_log_root_cause_and_service (__main__.Logs.test_json_log_root_cause_and_service) ... ok
+test_logback_two_line_exception (__main__.Logs.test_logback_two_line_exception) ... ok
+test_masking_keeps_ids (__main__.Logs.test_masking_keeps_ids) ... ok
+test_message_lines_before_stack_keep_root_cause (__main__.Logs.test_message_lines_before_stack_keep_root_cause) ... ok
+test_redaction_rules (__main__.Logs.test_redaction_rules) ... ok
+test_trace_filter (__main__.Logs.test_trace_filter) ... ok
+test_utf16_bom_file (__main__.Logs.test_utf16_bom_file) ... ok
+test_windows_1254_file (__main__.Logs.test_windows_1254_file) ... ok
+test_comment_only (__main__.VerifyTests.test_comment_only) ... ok
+test_config_and_reference (__main__.VerifyTests.test_config_and_reference) ... ok
+test_declared (__main__.VerifyTests.test_declared) ... ok
+test_method_declaration_vs_call (__main__.VerifyTests.test_method_declaration_vs_call) ... ok
+test_partial_and_missing (__main__.VerifyTests.test_partial_and_missing) ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 12.031s
+
+OK

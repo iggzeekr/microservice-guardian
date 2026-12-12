@@ -1,0 +1,26 @@
+GUARDIAN CONTRACT CHECK v0.3.0
+Static analysis: gateways and path rewrites, service discovery, Spring profiles, environment variables (placeholder defaults are used), interceptors and runtime-registered routes are NOT evaluated.
+scanned=3 java files, server modules=1, clients=1, capped=false
+
+SERVER MODULES
+  inventory-service            app=inventory-service port=8092 base=/inv
+
+CLIENT InventoryClient (feign name=inventory) order-service/src/main/java/demo/order/InventoryClient.java:9
+  target: inventory-service via url port 8092 (url -> http://localhost:8092/inv)
+  OK              GET    /inv/items/{sku}                           InventoryClient.item() -> InventoryController.item() inventory-service/src/main/java/demo/inventory/InventoryController.java:11
+                  client at order-service/src/main/java/demo/order/InventoryClient.java:11
+  METHOD_MISMATCH POST   /inv/items/{sku}/reserve                   InventoryClient.reserve() server path exists but allows [PUT] at inventory-service/src/main/java/demo/inventory/InventoryController.java:14
+                  client at order-service/src/main/java/demo/order/InventoryClient.java:14
+  MISSING         GET    /inv/items/{sku}/history                   InventoryClient.history() no matching server endpoint in target; closest: PUT /inv/items/{sku}/reserve inventory-service/src/main/java/demo/inventory/InventoryController.java:14
+                  client at order-service/src/main/java/demo/order/InventoryClient.java:17
+  OK              POST   /inv/items                                 InventoryClient.create() -> InventoryController.create() inventory-service/src/main/java/demo/inventory/InventoryController.java:17
+                  client at order-service/src/main/java/demo/order/InventoryClient.java:20
+                  WARN client sends a request body (NewItem) but the server handler declares no @RequestBody
+  OK              GET    /inv/items/search                          InventoryClient.search() -> InventoryController.search() inventory-service/src/main/java/demo/inventory/InventoryController.java:20
+                  client at order-service/src/main/java/demo/order/InventoryClient.java:23
+                  WARN server requires query parameter 'q' that the client does not send
+
+SUMMARY OK=3 METHOD_MISMATCH=1 MISSING=1 WRONG_TARGET=0 UNRESOLVED=0 WARN=2 NOTE=0
+
+SERVER ENDPOINTS WITHOUT A CLIENT IN THE SCAN (informational: browsers, gateways and external callers are not visible)
+  DELETE /inv/items/{sku}                           InventoryController.remove() inventory-service/src/main/java/demo/inventory/InventoryController.java:23

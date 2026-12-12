@@ -1,0 +1,23 @@
+{
+  "name": "microservice-guardian",
+  "version": "0.3.0",
+  "description": "Evidence-first diagnostics for Java / Spring Boot microservices: redacted log analysis with root causes and cross-service trace timelines, Feign/controller contract checks, a static audit of Compose, configuration secrets, transactions and gateway exposure, lexical claim verification, and a hook that keeps raw logs out of the conversation. Local and read-only; requires Java 17+.",
+  "license": "MIT",
+  "author": {
+    "name": "Microservice Guardian contributors"
+  },
+  "keywords": [
+    "java",
+    "spring-boot",
+    "microservices",
+    "logs",
+    "incident",
+    "feign",
+    "contracts",
+    "redaction",
+    "verification",
+    "audit",
+    "docker-compose",
+    "security"
+  ]
+}

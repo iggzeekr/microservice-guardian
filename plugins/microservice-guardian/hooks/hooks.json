@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "java -XX:TieredStopAtLevel=1 -Xshare:auto -jar \"${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar\" hook",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

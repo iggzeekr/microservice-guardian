@@ -1,0 +1,15 @@
+{
+  "name": "guardian-local",
+  "description": "Local evidence-first Java microservice diagnostics plugins",
+  "owner": {
+    "name": "Microservice Guardian contributors"
+  },
+  "plugins": [
+    {
+      "name": "microservice-guardian",
+      "source": "./plugins/microservice-guardian",
+      "description": "Redacted log diagnostics with trace timelines, Feign/controller contract checks, system audit and claim verification for Java microservices",
+      "version": "0.3.0"
+    }
+  ]
+}

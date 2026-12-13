@@ -862,8 +862,11 @@ class HookHardening(unittest.TestCase):
 
 class Redaction(unittest.TestCase):
     def test_token_formats_masked_in_logs(self):
-        tokens = ['AKIAIOSFODNN7EXAMPLE', 'ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789', 'xoxb-1234567890-abcdefghij',
-                  'AIzaSyA1234567890abcdefghijklmnopqrstuv', 'sk_live_abcdefghijklmnop1234', 'glpat-abcdefghij0123456789']
+        # Synthetic, never valid. Built from parts at run time so that secret scanners (GitHub secret scanning,
+        # push protection) do not see a token-shaped literal in the repository.
+        fill = 'x0Y1z2W3v4U5t6S7r8Q9p0O1n2M3l4K5j6I7h8G9'
+        tokens = ['AK' + 'IA' + 'Z' * 16, 'gh' + 'p_' + fill[:36], 'xo' + 'xb-' + fill[:20],
+                  'AI' + 'za' + fill[:35], 'sk' + '_live_' + fill[:20], 'gl' + 'pat-' + fill[:20]]
         with tempfile.TemporaryDirectory() as t:
             lines = [f'2026-01-01 10:00:0{i} ERROR [orders,trace-000{i}] c.e.Svc - call failed with key {tok}' for i, tok in enumerate(tokens)]
             lines.append('2026-01-01 10:00:09 ERROR [orders,trace-0009] c.e.Svc - storage AccountKey=abc123+/==;EndpointSuffix=core')

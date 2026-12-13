@@ -102,6 +102,14 @@ Logs show what was written, in the order each host's clock and appender wrote it
 
 The three commands share `ServiceGraph`, built from the same parse-only index as `data`, so an edge, an unresolved client or a configured timeout means the same thing in each. Impact against a git revision takes an exported folder (`--base`) instead of reading git objects, which keeps the engine free of git and of any write to the repository.
 
+## Decision: deployments as configuration sources (v0.8.0)
+
+A probe on the wrong port or a missing environment variable is only visible when the manifest and the application's configuration are read together. `infra` therefore links each container or Compose service to a module and builds the module's effective configuration with that deployment's environment and arguments on top (`ConfigModel`), in Spring Boot's documented order. Everything outside the scan (other repositories' ConfigMaps, cluster policies, config servers) is named instead of guessed, and findings that depend on it are lowered. Helm and Kustomize are not re-implemented: rendering them needs their tools, so the user is asked to render into a folder first.
+
+## Decision: lexical security review with code-only matching (v0.8.0)
+
+`security` runs without a JDK so that it can be used in any environment, which rules out javac trees. Each pattern match must start in code (the lexer marks comments, string contents and text blocks), injection sinks are only reported when a request-bound parameter of the same method reaches them, and every finding names one line to check. This prefers misses over false alarms and is stated as such: no finding is not proof of safety. Vulnerability data is never fetched; an OSV export can be supplied with `--advisories`, which keeps the engine offline and the result reproducible.
+
 ## Decision: offline resolution
 
 The engine never downloads artifacts or runs Maven/Gradle; that would need network access and run third-party build code. The price is precision at the edges (profiles, mirrors, relocations, Gradle script logic). Absence is only concluded for Maven trees in which every artifact was found locally; otherwise the verdict stays UNVERIFIED. Measured on a five-module Spring Boot 4.1 project: the resolved compile+runtime set matched the jars in each Spring Boot fat jar's `BOOT-INF/lib` exactly.
@@ -115,6 +123,6 @@ The engine never downloads artifacts or runs Maven/Gradle; that would need netwo
 | 0.5.0 | Semantic Java analysis (types, overloads, inheritance, Maven/Gradle classpath, version compatibility) | done |
 | 0.6.0 | JPA/Hibernate, Redis/cache, Kafka/RabbitMQ intelligence | done |
 | 0.7.0 | Root cause correlation across services, dependency and impact analysis | done |
-| 0.8.0 | Kubernetes/OpenShift manifests, configuration precedence, security | planned |
+| 0.8.0 | Kubernetes/OpenShift manifests, configuration precedence, security | done |
 | 0.9.0 | Incremental indexing, token budgets, hallucination benchmark (≥100 scenarios, Guardian on/off) | planned |
 | 1.0.0 | Platform-independent packaging (CLI, MCP, other agents) | planned |

@@ -4,7 +4,7 @@
 
 Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It checks the claims an AI agent makes ("all tests pass", "`OrderService.refund()` handles this", "see `PaymentClient.java:42`") against the repository and the commands the session really ran, reads logs without leaking secrets, checks that services actually agree on their APIs, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review. It reduces unsupported claims; it does not make hallucination impossible.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 146 end-to-end](https://img.shields.io/badge/tests-146%20end--to--end-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 184 end-to-end](https://img.shields.io/badge/tests-184%20end--to--end-brightgreen)
 
 ## What it does
 
@@ -12,6 +12,7 @@ Guardian gives Claude a small, deterministic engine to lean on instead of guessi
 |---|---|
 | 🔍 **Diagnose** | Scans logs with secrets masked, groups errors, finds the real root cause (the last `Caused by`) and the first app frame, and lines up one request across services by trace ID. Ranks competing root-cause hypotheses across services with the evidence for and against each, what is missing, and how to confirm it — never a verdict from correlation alone. |
 | 🕸️ **Impact** | Maps which service calls which (Feign, REST clients, Kafka, RabbitMQ, gateway routes) as text, JSON or Mermaid, flags call cycles, timeout budgets and gateway rewrites that hit no endpoint, and tells you which services a change breaks: moved endpoints, removed DTO fields, renamed topics, deleted config keys. |
+| ☸️ **Infra & Security** | Reads Kubernetes/OpenShift manifests, Dockerfiles and Compose next to each service's Spring configuration: probes on the wrong port or path, heap above the memory limit, Services that select nothing, root containers, committed Secrets, backends exposed past the gateway. Shows the effective value of every property per environment (profiles, env vars, `SPRING_APPLICATION_JSON`, arguments). Reviews code and config for open security chains, CORS that Spring rejects, injection from request parameters, hard-coded keys, secrets in logs and trusted identity headers. |
 | 🤝 **Contracts** | Matches every OpenFeign / `@HttpExchange` client to the controller it calls: HTTP method, full path, request body, required parameters. Catches 404s and 405s before they happen. |
 | 🛡️ **Audit** | Finds Compose services with no Dockerfile, `localhost` settings a container can't use, hard-coded hosts, plain-text secrets, remote calls inside `@Transactional`, and sensitive endpoints the gateway exposes without a role check. |
 | ✅ **Verify** | Marks every claim in a draft SUPPORTED, CONTRADICTED or UNVERIFIED: classes, methods, `file:line`, endpoints, config keys, dependencies, quoted tool output and test/build results, with `file:line` or the command and exit code as evidence. |
@@ -75,6 +76,9 @@ java -jar engine/guardian.jar data <project> --fail-on high
 java -jar engine/guardian.jar rca examples/demo
 java -jar engine/guardian.jar graph <project> --format mermaid
 java -jar engine/guardian.jar impact <project> --base <older-checkout> --fail-on breaking
+java -jar engine/guardian.jar infra <project> --fail-on high
+java -jar engine/guardian.jar config <project> --key server.port
+java -jar engine/guardian.jar security <project> [--advisories osv.json]
 ```
 
 Add `--json` to any command for machine-readable output.

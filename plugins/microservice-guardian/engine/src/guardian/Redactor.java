@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  */
 final class Redactor {
     private static final String SECRET_KEY =
-            "[\\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|credentials?|cookie|session[_-]?id)"
+            "[\\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|credentials?|cookie|session[_-]?id|access[_-]?key|account[_-]?key|shared[_-]?access[_-]?key|private[_-]?key)"
             + "|authorization|proxy-authorization|customer[_-]?(?:id|no|name|number)|musteri[_-]?(?:no|id|adi)"
             + "|iban|tckn|tc[_-]?kimlik(?:[_-]?no)?|card[_-]?(?:no|number)|cvv|cvc";
     private static final Pattern KEY_NAME = Pattern.compile("(?i)(?:" + SECRET_KEY + ")");
@@ -18,6 +18,9 @@ final class Redactor {
     private static final Pattern URL_CRED = Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://[^\\s:/@]+:)[^\\s@/]+@");
     private static final Pattern KEYED = Pattern.compile("(?i)(?<![\\w.-])([\"']?(?:" + SECRET_KEY + ")[\"']?\\s*[:=]\\s*)(?!\\[(?:REDACTED|EMAIL|JWT|CARD|IBAN|TCKN|PRIVATE_KEY)\\])"
             + "(?:\"[^\"]*\"|'[^']*'|(?:Bearer|Basic|Digest)\\s+[^\\s,;\"']+|[^\\s,;&\"'}\\]]+)");
+    /** Well-known token formats, recognised by prefix and length even without a key name in front. */
+    private static final Pattern TOKEN = Pattern.compile("\\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+            + "|AIza[0-9A-Za-z_-]{35}|(?:sk|rk|pk)_live_[0-9A-Za-z]{16,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36})\\b");
     private static final Pattern BEARER = Pattern.compile("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{8,}");
     private static final Pattern JWT = Pattern.compile("\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]+");
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
@@ -32,6 +35,7 @@ final class Redactor {
         s = PRIVATE_KEY.matcher(s).replaceAll("[PRIVATE_KEY]");
         s = URL_CRED.matcher(s).replaceAll("$1[REDACTED]@");
         s = KEYED.matcher(s).replaceAll(m -> Matcher.quoteReplacement(m.group(1)) + "[REDACTED]");
+        s = TOKEN.matcher(s).replaceAll("[REDACTED]");
         s = BEARER.matcher(s).replaceAll("$1 [REDACTED]");
         s = JWT.matcher(s).replaceAll("[JWT]");
         s = EMAIL.matcher(s).replaceAll("[EMAIL]");

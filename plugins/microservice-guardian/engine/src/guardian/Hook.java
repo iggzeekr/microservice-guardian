@@ -20,7 +20,18 @@ final class Hook {
     static final Pattern READER = Pattern.compile("(?i)(?:^|[\\s|;&(`])(?:cat|type|more|less|head|tail|get-content|gc|sed|awk|gawk|grep|egrep|fgrep|zgrep|zcat|rg|ag|"
             + "findstr|select-string|sls|cut|sort|uniq|strings|jq|bat|nl|od|xxd|python|python3|py|node|perl|ruby)(?=$|[\\s|;&)])");
 
+    /** Commands that print container or system logs: their output reaches the conversation unredacted. */
+    static final Pattern CONTAINER_LOGS = Pattern.compile("(?i)(?:^|[\\s|;&(`])(?:(?:kubectl|oc|docker|podman|nerdctl|crictl|docker-compose)(?:\\s+(?!logs\\b)[^\\s|]+){0,5}?\\s+logs"
+            + "|journalctl|stern|az\\s+webapp\\s+log\\s+tail|aws\\s+logs\\s+(?:tail|get-log-events|filter-log-events))(?=$|[\\s|;&)])");
+    /** Output written to a file instead of the terminal: > file, >> file, | Out-File / Set-Content / Add-Content (not 2>&1 alone). */
+    static final Pattern REDIRECTED = Pattern.compile("(?i)(?<![0-9&])>>?\\s*(?!&)[^\\s&|;]+|\\|\\s*(?:out-file|set-content|add-content)\\b");
+
     private Hook() {}
+
+    /** A pipeline that runs the engine (java ... -jar .../guardian.jar ...) rather than merely mentioning it. */
+    static boolean isGuardian(String pipeline) {
+        return Pattern.compile("(?i)(?:^|[\\s(&])java(?:\\.exe)?[\"']?\\s+(?:-\\S+\\s+)*-jar\\s+[\"']?[^\\s\"']*guardian\\.jar").matcher(pipeline).find();
+    }
 
     static int run(InputStream in, PrintStream out) {
         try {
@@ -66,8 +77,14 @@ final class Hook {
             case "Bash":
             case "PowerShell": {
                 String c = str(in.get("command"));
-                if (c == null || c.toLowerCase(Locale.ROOT).contains("guardian.jar")) return null;
-                return mentionsLog(c) && READER.matcher(c).find() ? message("shell command reading log files") : null;
+                if (c == null) return null;
+                // each pipeline on its own: "guardian.jar" in one part must not unlock a raw read in another (cat a.log; echo guardian.jar)
+                for (String pipeline : c.split("\\r?\\n|;|&&|\\|\\|")) {
+                    if (pipeline.isBlank() || isGuardian(pipeline)) continue;
+                    if (mentionsLog(pipeline) && READER.matcher(pipeline).find()) return message("shell command reading log files");
+                    if (CONTAINER_LOGS.matcher(pipeline).find() && !REDIRECTED.matcher(pipeline).find()) return containerMessage();
+                }
+                return null;
             }
             default:
                 return null;
@@ -100,6 +117,12 @@ final class Hook {
         } catch (Exception e) {
             return "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar";
         }
+    }
+
+    private static String containerMessage() {
+        return "Microservice Guardian blocked a command that prints container or system logs straight into the conversation, unredacted. "
+                + "Save them to a file instead (for example: kubectl logs <pod> > logs/<pod>.log) and read them with the redacting engine: java -jar \"" + jarPath()
+                + "\" logs \"logs\" [--trace <id>]. If the user explicitly wants raw output, they can restart Claude Code with GUARDIAN_ALLOW_RAW_LOGS=1.";
     }
 
     private static String message(String what) {

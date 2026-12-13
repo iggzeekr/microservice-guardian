@@ -9,7 +9,7 @@
       "name": "microservice-guardian",
       "source": "./plugins/microservice-guardian",
       "description": "Evidence-first verification for Java microservices: claim and test-result checks against the repository and session evidence, offline dependency resolution and javac-based semantic analysis, redacted log diagnostics and root-cause hypotheses, a service dependency graph and change impact analysis, Feign/controller contract checks and a system audit",
-      "version": "0.7.0"
+      "version": "0.8.0"
     }
   ]
 }

@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.7.0";
+    static final String VERSION = "0.8.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -38,11 +38,14 @@ public final class Guardian {
             "  java -jar guardian.jar impact <dir> [--base <older checkout>] [--changed <Type.method,Type,file,GET /path,topic:x,config.key>]",
             "                                       [--format text|json|mermaid] [--fail-on breaking|potentially-breaking]",
             "                                       (JPA, transactions, cache, Kafka/RabbitMQ; needs a JDK; parse only)",
+            "  java -jar guardian.jar infra <dir> [--json] [--fail-on high|medium|low]   (Kubernetes/OpenShift, Dockerfile, Compose vs Spring config)",
+            "  java -jar guardian.jar security <dir> [--advisories <osv.json>] [--json] [--fail-on high|medium|low]   (lexical; offline)",
+            "  java -jar guardian.jar config <dir> [--profile p1,p2] [--key spring.key] [--json]   (effective configuration per deployment)",
             "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
             "  java -jar guardian.jar version");
 
     private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale", "--tree", "--allow-processors");
-    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls", "--format", "--base", "--changed", "--project");
+    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls", "--format", "--base", "--changed", "--project", "--profile", "--key", "--advisories");
 
     private Guardian() {}
 
@@ -134,6 +137,15 @@ public final class Guardian {
             case "data":
                 if (pos.size() != 1) throw new IllegalArgumentException("data needs <dir>");
                 return DataIntel.command(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), out);
+            case "infra":
+                if (pos.size() != 1) throw new IllegalArgumentException("infra needs <dir>");
+                return Infra.command(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), out);
+            case "security":
+                if (pos.size() != 1) throw new IllegalArgumentException("security needs <dir>");
+                return Security.command(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), opt.get("--advisories"), out);
+            case "config":
+                if (pos.size() != 1) throw new IllegalArgumentException("config needs <dir>");
+                return ConfigModel.command(dir(pos.get(0)), fallback, json, opt.get("--profile"), opt.get("--key"), out);
             default:
                 throw new IllegalArgumentException("unknown command " + cmd);
         }

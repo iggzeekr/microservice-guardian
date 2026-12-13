@@ -37,7 +37,7 @@ Open the `first app frame` locations and the handlers named in the stack. For th
 java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" contracts "<repos-root>"
 ```
 
-and check timeouts / retries in config (`spring.cloud.openfeign.client.config.*`, resilience4j). If the spring-tools MCP server is connected, use its bean, endpoint and diagnostics tools for semantic confirmation. Delegate to the `log-analyst` agent (pass it the engine output, not raw logs) and `java-reviewer` when useful.
+and check timeouts / retries in config (`spring.cloud.openfeign.client.config.*`, resilience4j). If the spring-tools MCP server is connected, use its bean, endpoint and diagnostics tools for semantic confirmation. Container logs: `kubectl logs`, `oc logs` and `docker logs` printed to the terminal are blocked by the hook; with the user's approval save them to a file (`kubectl logs <pod> > logs/<pod>.log`) and scan that folder. Delegate to the `log-analyst` agent (pass it the engine output, not raw logs) and `java-reviewer` when useful.
 
 ## 3. Reason honestly
 

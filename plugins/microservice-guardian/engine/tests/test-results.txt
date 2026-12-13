@@ -129,6 +129,44 @@ test_info_only_logs_have_no_incident (test_impact.RootCauseTests.test_info_only_
 test_project_graph_supplies_the_unnamed_downstream (test_impact.RootCauseTests.test_project_graph_supplies_the_unnamed_downstream) ... ok
 test_trace_filter (test_impact.RootCauseTests.test_trace_filter) ... ok
 test_without_ids_only_time_window_and_no_leading (test_impact.RootCauseTests.test_without_ids_only_time_window_and_no_leading) ... ok
+test_invalid_application_json_noted (test_infra.Config.test_invalid_application_json_noted) ... ok
+test_precedence_env_json_args (test_infra.Config.test_precedence_env_json_args) ... ok
+test_profile_near_miss_and_secret_hiding (test_infra.Config.test_profile_near_miss_and_secret_hiding) ... ok
+test_profiles_last_wins_groups_and_forced (test_infra.Config.test_profiles_last_wins_groups_and_forced) ... ok
+test_adversarial_commands (test_infra.HookHardening.test_adversarial_commands) ... ok
+test_escape_hatch_still_works (test_infra.HookHardening.test_escape_hatch_still_works) ... ok
+test_corrected_twin_has_no_findings (test_infra.InfraClean.test_corrected_twin_has_no_findings) ... ok
+test_no_infrastructure_files (test_infra.InfraClean.test_no_infrastructure_files) ... ok
+test_deployments_resolved_to_modules (test_infra.InfraDefects.test_deployments_resolved_to_modules) ... ok
+test_env_near_miss_and_placeholders (test_infra.InfraDefects.test_env_near_miss_and_placeholders) ... ok
+test_expected_findings_exactly (test_infra.InfraDefects.test_expected_findings_exactly) ... ok
+test_fail_on (test_infra.InfraDefects.test_fail_on) ... ok
+test_heap_from_dockerfile_against_limit (test_infra.InfraDefects.test_heap_from_dockerfile_against_limit) ... ok
+test_probe_port_compared_with_management_port (test_infra.InfraDefects.test_probe_port_compared_with_management_port) ... ok
+test_profile_from_kubernetes_env_selects_prod_port (test_infra.InfraDefects.test_profile_from_kubernetes_env_selects_prod_port) ... ok
+test_secret_values_never_printed (test_infra.InfraDefects.test_secret_values_never_printed) ... ok
+test_unrendered_and_unrelated_yaml (test_infra.InfraDefects.test_unrendered_and_unrelated_yaml) ... ok
+test_untrusted_manifest_text_not_echoed (test_infra.InfraDefects.test_untrusted_manifest_text_not_echoed) ... ok
+test_additional_probe_paths_and_missing_actuator (test_infra.InfraEdgeCases.test_additional_probe_paths_and_missing_actuator) ... ok
+test_configmap_and_envfrom (test_infra.InfraEdgeCases.test_configmap_and_envfrom) ... ok
+test_context_path_on_shared_port (test_infra.InfraEdgeCases.test_context_path_on_shared_port) ... ok
+test_malformed_yaml_does_not_crash (test_infra.InfraEdgeCases.test_malformed_yaml_does_not_crash) ... ok
+test_missing_configmap_lowers_confidence (test_infra.InfraEdgeCases.test_missing_configmap_lowers_confidence) ... ok
+test_openshift_specifics (test_infra.InfraEdgeCases.test_openshift_specifics) ... ok
+test_quantities (test_infra.InfraEdgeCases.test_quantities) ... ok
+test_token_formats_masked_in_logs (test_infra.Redaction.test_token_formats_masked_in_logs) ... ok
+test_corrected_twin_has_no_findings (test_infra.SecurityClean.test_corrected_twin_has_no_findings) ... ok
+test_cors_patterns_with_credentials (test_infra.SecurityClean.test_cors_patterns_with_credentials) ... ok
+test_identity_header_without_gateway (test_infra.SecurityClean.test_identity_header_without_gateway) ... ok
+test_offline_advisories (test_infra.SecurityClean.test_offline_advisories) ... ok
+test_text_blocks_and_strings_are_not_code (test_infra.SecurityClean.test_text_blocks_and_strings_are_not_code) ... ok
+test_expected_findings_exactly (test_infra.SecurityDefects.test_expected_findings_exactly) ... ok
+test_fail_on (test_infra.SecurityDefects.test_fail_on) ... ok
+test_h2_console_in_local_profile_ignored (test_infra.SecurityDefects.test_h2_console_in_local_profile_ignored) ... ok
+test_hardcoded_secrets_field_and_value_default (test_infra.SecurityDefects.test_hardcoded_secrets_field_and_value_default) ... ok
+test_locations (test_infra.SecurityDefects.test_locations) ... ok
+test_secret_values_never_printed (test_infra.SecurityDefects.test_secret_values_never_printed) ... ok
+test_weak_hash_on_password_is_high (test_infra.SecurityDefects.test_weak_hash_on_password_is_high) ... ok
 test_findings (test_semantic.BuildModelTests.test_findings) ... ok
 test_gradle_declared_dependencies (test_semantic.BuildModelTests.test_gradle_declared_dependencies) ... ok
 test_missing_parent_suppresses_missing_version (test_semantic.BuildModelTests.test_missing_parent_suppresses_missing_version) ... ok
@@ -149,6 +187,6 @@ test_text_output (test_semantic.SemanticTests.test_text_output) ... ok
 test_unreadable_class_files_do_not_break_claims (test_semantic.SemanticTests.test_unreadable_class_files_do_not_break_claims) ... ok
 
 ----------------------------------------------------------------------
-Ran 146 tests in 97.579s
+Ran 184 tests in 78.513s
 
 OK

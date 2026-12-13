@@ -167,7 +167,11 @@ final class JavaIndex {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
         if (!scan.files().isEmpty()) try (StandardJavaFileManager fm = compiler.getStandardFileManager(diags, Locale.ROOT, charset == null ? StandardCharsets.UTF_8 : charset)) {
-            JavacTask task = (JavacTask) compiler.getTask(new StringWriter(), fm, diags, List.of("-proc:none"), null, fm.getJavaFileObjectsFromPaths(scan.files()));
+            // Sources are read here (BOM/UTF-8 detection with the caller's fallback, as every other command does) and handed to
+            // javac from memory: StandardJavaFileManager.getJavaFileObjectsFromPaths costs seconds on large trees on Windows.
+            List<JavaFileObject> sources = new ArrayList<>(scan.files().size());
+            for (Path p : scan.files()) sources.add(new MemorySource(p, TextFiles.readAll(p, charset == null ? StandardCharsets.UTF_8 : charset)));
+            JavacTask task = (JavacTask) compiler.getTask(new StringWriter(), fm, diags, List.of("-proc:none"), null, sources);
             SourcePositions pos = com.sun.source.util.Trees.instance(task).getSourcePositions();
             for (CompilationUnitTree cu : task.parse()) ix.unit(cu, pos);
         }
@@ -439,12 +443,26 @@ final class JavaIndex {
         return elementOfText(inner.substring(cut).replaceFirst("^\\s*\\?\\s*extends\\s+", ""));
     }
 
+    private final Map<Path, Path> moduleOfDir = new HashMap<>();
+
+    /** Nearest directory with a build file, memoized per directory (one lookup per folder instead of per file and level). */
     private Path moduleOf(Path file) {
-        for (Path p = file.getParent(); p != null && p.startsWith(root); p = p.getParent()) {
-            if (Files.isRegularFile(p.resolve("pom.xml")) || Files.isRegularFile(p.resolve("build.gradle")) || Files.isRegularFile(p.resolve("build.gradle.kts"))) return p;
-            if (p.equals(root)) break;
-        }
-        return root;
+        Path dir = file.getParent();
+        if (dir == null || !dir.startsWith(root)) return root;
+        Path known = moduleOfDir.get(dir);
+        if (known != null) return known;
+        Path m;
+        if (Files.isRegularFile(dir.resolve("pom.xml")) || Files.isRegularFile(dir.resolve("build.gradle")) || Files.isRegularFile(dir.resolve("build.gradle.kts"))) m = dir;
+        else m = dir.equals(root) ? root : moduleOf(dir);
+        moduleOfDir.put(dir, m);
+        return m;
+    }
+
+    /** A source file given to javac from memory; its URI is the file's own, so positions and diagnostics name the real file. */
+    private static final class MemorySource extends javax.tools.SimpleJavaFileObject {
+        private final String text;
+        MemorySource(Path p, String text) { super(p.toUri(), JavaFileObject.Kind.SOURCE); this.text = text; }
+        @Override public CharSequence getCharContent(boolean ignoreEncodingErrors) { return text; }
     }
 
     private void collectConstants() {

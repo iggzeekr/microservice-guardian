@@ -2,6 +2,22 @@
 
 All notable changes to Microservice Guardian. Versions follow the roadmap in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 0.9.0 — Context and token optimisation, benchmark
+
+### Added
+- `--budget <tokens>` for every text report: fits the report into an estimated token budget (characters / 4, an estimate, not a tokenizer). OK rows and inventories go first, then notes, then medium findings, last items first; each run of omitted items is replaced by one line with the count and the finding codes. Blocks that report a defect, mismatch, contradiction, breaking change, failure or HIGH finding are never omitted, nor are headings, summary lines and the closing scope note; when those alone exceed the budget, the report says so instead of cutting them. Not available with `--json`.
+- `hashes <dir>`: SHA-256 manifest of the files Guardian reads (sources, configuration, builds, manifests, logs), on stdout; the engine writes no file.
+- `--since <manifest>`: a change-based view of any text report: items that only reference files unchanged since the manifest are omitted, with a count; items that name a changed, new or deleted file, items without a file reference, and every defect or mismatch are kept, because an unchanged client can be broken by a changed server. The analysis itself still reads every file.
+- `--stats`: wall time, JVM uptime, peak heap and output size (and the shown size after `--budget`/`--since`) on stderr; stdout is unchanged.
+- `benchmark/`: 125 synthetic scenarios in seven categories (nonexistent classes, methods and endpoints; API contract mismatches; root cause; transactions and deployment; unverified test results; wrong dependencies; prompt injection and secret leaks), each defect with a corrected twin, plus harder cases on documented limits. `benchmark/run.py` scores Guardian against the ground truth (recall, precision, false positive and negative rates, evidence coverage, root-cause accuracy, completion, time, output tokens), runs a context-size experiment, and has an opt-in agent comparison (Guardian off vs on) that is NOT RUN in this release. Results: `benchmark/results/latest.md`.
+- 18 new tests (`engine/tests/test_tokens.py`, `engine/tests/test_benchmark.py`): budgets that keep every mismatch and summary, problems that exceed the budget, verdict-like class names, invalid values, deterministic manifests that skip build folders, an unchanged client broken by a changed server, deleted and new files, malformed and hostile manifests (ignored lines count as changed; paths are never opened), `--stats` on stderr only, and the benchmark harness (size, balance, no hit on empty output).
+
+### Changed
+- Faster whole-repository analysis on large repositories, with identical output (checked on 18 command/repository pairs against 0.8.0): sources are read once into memory for the javac parser, module roots are memoised per folder, `graph` indexes holders and call sites once instead of scanning every type per client, and regular expressions are compiled once. On a synthetic 30-module, 1,830-file repository: `graph` 7.5 s → 4.3 s, `data` 4.1 s → 2.8 s, `audit` 2.7 s → 1.5 s (median of 3 runs; on a five-module project the commands take the same time within noise, `graph` about 6% slower).
+
+### Not changed
+- No network access, no file writes, no third-party dependencies, MIT license. Without the new options every command's output is unchanged.
+
 ## 0.8.0 — Infrastructure, configuration and security
 
 ### Added

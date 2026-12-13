@@ -91,7 +91,10 @@ final class ServiceGraph {
         return g;
     }
 
-    private static Path norm(Path p) { return p.toAbsolutePath().normalize(); }
+    /** Absolute normalized path, memoized: it is compared in nested loops (clients × endpoints) and is costly on Windows. */
+    private static final Map<Path, Path> NORM = new HashMap<>();
+
+    private static Path norm(Path p) { return NORM.computeIfAbsent(p, x -> x.toAbsolutePath().normalize()); }
 
     // ------------------------------------------------------------------ services
 
@@ -124,7 +127,48 @@ final class ServiceGraph {
         }
     }
 
-    Service serviceOf(Path module) { return module == null ? null : byDir.get(norm(module)); }
+    private final Map<Path, Service> serviceCache = new java.util.IdentityHashMap<>();
+
+    Service serviceOf(Path module) {
+        if (module == null) return null;
+        if (serviceCache.containsKey(module)) return serviceCache.get(module);
+        Service s = byDir.get(norm(module));
+        serviceCache.put(module, s);
+        return s;
+    }
+
+    // Indexes built once per graph: the per-client loops below used to rescan every type (clients × types).
+    private Map<String, List<Object[]>> holders;          // held type name -> {Type, site} in type order
+    private Map<String, List<Object[]>> callsByReceiver;  // receiver type -> {Type, Method, Call} in source order
+
+    private List<Object[]> holdersOf(String typeName) {
+        if (holders == null) {
+            holders = new HashMap<>();
+            for (JavaIndex.Type t : ix.types) {
+                if (t.test) continue;
+                Map<String, String> first = new LinkedHashMap<>();
+                for (JavaIndex.Field f : t.fields) first.putIfAbsent(JavaIndex.stripGenerics(f.type), t.file + ":" + f.line);
+                for (JavaIndex.Method m : t.methods) if (m.constructor || m.ann("Bean") != null || m.ann("Autowired") != null)
+                    for (JavaIndex.Param p : m.params) first.putIfAbsent(JavaIndex.stripGenerics(p.type), t.file + ":" + m.line);
+                for (Map.Entry<String, String> e : first.entrySet()) holders.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(new Object[] {t, e.getValue()});
+            }
+        }
+        return holders.getOrDefault(typeName, List.of());
+    }
+
+    private List<Object[]> callsOn(String receiverType) {
+        if (callsByReceiver == null) {
+            callsByReceiver = new HashMap<>();
+            for (JavaIndex.Type t : ix.types) {
+                if (t.test) continue;
+                for (JavaIndex.Method m : t.methods) for (JavaIndex.Call c : m.calls) {
+                    String r = JavaIndex.receiverType(m, c);
+                    if (r != null) callsByReceiver.computeIfAbsent(r, k -> new ArrayList<>()).add(new Object[] {t, m, c});
+                }
+            }
+        }
+        return callsByReceiver.getOrDefault(receiverType, List.of());
+    }
 
     private Service byHostOrPort(String host, int port) {
         if (host != null) {
@@ -210,23 +254,16 @@ final class ServiceGraph {
         while (!q.isEmpty()) {
             String[] cur = q.poll();
             if (!seen.add(cur[0]) || Integer.parseInt(cur[1]) > 3) continue;
-            for (JavaIndex.Type t : ix.types) {
-                if (t.test || t.name.equals(cur[0])) continue;
-                String site = holds(t, cur[0]);
-                if (site == null) continue;
+            for (Object[] h : holdersOf(cur[0])) {
+                JavaIndex.Type t = (JavaIndex.Type) h[0];
+                if (t.name.equals(cur[0])) continue;
+                String site = (String) h[1];
                 Service s = serviceOf(t.module);
                 if (s != null) out.putIfAbsent(s, site);
                 else q.add(new String[] {t.name, String.valueOf(Integer.parseInt(cur[1]) + 1)});
             }
         }
         return out;
-    }
-
-    private static String holds(JavaIndex.Type t, String typeName) {
-        for (JavaIndex.Field f : t.fields) if (JavaIndex.stripGenerics(f.type).equals(typeName)) return t.file + ":" + f.line;
-        for (JavaIndex.Method m : t.methods) if (m.constructor || m.ann("Bean") != null || m.ann("Autowired") != null)
-            for (JavaIndex.Param p : m.params) if (JavaIndex.stripGenerics(p.type).equals(typeName)) return t.file + ":" + m.line;
-        return null;
     }
 
     private void feign() {
@@ -285,12 +322,12 @@ final class ServiceGraph {
     /** Client methods the caller service invokes (its own code and library modules), with the first call site. */
     private Map<String, String> usedMethods(Service caller, String clientType) {
         Map<String, String> r = new LinkedHashMap<>();
-        for (JavaIndex.Type t : ix.types) {
-            if (t.test) continue;
+        for (Object[] x : callsOn(clientType)) {
+            JavaIndex.Type t = (JavaIndex.Type) x[0];
             Service owner = serviceOf(t.module);
             if (owner != null && owner != caller) continue;
-            for (JavaIndex.Method m : t.methods) for (JavaIndex.Call c : m.calls)
-                if (clientType.equals(JavaIndex.receiverType(m, c))) r.putIfAbsent(c.name, t.file + ":" + c.line);
+            JavaIndex.Call c = (JavaIndex.Call) x[2];
+            r.putIfAbsent(c.name, t.file + ":" + c.line);
         }
         return r;
     }
@@ -350,14 +387,11 @@ final class ServiceGraph {
 
     /** A method of the caller service that uses the client and carries one of the annotations. */
     private String annotatedCaller(Service caller, String clientType, String... anns) {
-        for (JavaIndex.Type t : ix.types) {
-            if (t.test || serviceOf(t.module) != caller) continue;
-            for (JavaIndex.Method m : t.methods) {
-                boolean annotated = false;
-                for (String a : anns) if (m.ann(a) != null) annotated = true;
-                if (!annotated) continue;
-                for (JavaIndex.Call c : m.calls) if (clientType.equals(JavaIndex.receiverType(m, c))) return m.loc();
-            }
+        for (Object[] x : callsOn(clientType)) {
+            JavaIndex.Type t = (JavaIndex.Type) x[0];
+            JavaIndex.Method m = (JavaIndex.Method) x[1];
+            if (serviceOf(t.module) != caller) continue;
+            for (String a : anns) if (m.ann(a) != null) return m.loc();
         }
         return null;
     }

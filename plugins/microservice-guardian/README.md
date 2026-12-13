@@ -1,4 +1,4 @@
-# Microservice Guardian v0.8.0
+# Microservice Guardian v0.9.0
 
 An evidence-first, deterministic verification engine for Java / Spring Boot microservices, packaged as a Claude Code plugin. It checks the technical claims an AI agent makes (classes, methods, `file:line`, endpoints, config keys, quoted output, "tests pass") against the repository and the commands the session really ran, and marks each SUPPORTED, CONTRADICTED or UNVERIFIED. Library and inherited methods are checked against the bytecode of the dependency versions the build really resolves (offline, from the local Maven repository), and an optional javac-based analysis resolves types, overloads, overrides and calls. A data and messaging check finds JPA/Hibernate, transaction, cache and Kafka/RabbitMQ defects and risks. It also extracts root causes and cross-service timelines from logs and ranks competing root-cause hypotheses across services, maps the service dependency graph (Feign, REST, Kafka, RabbitMQ, gateway routes) and classifies what a change breaks, checks that the endpoints Feign clients call really exist, and statically audits Compose, configuration, transactions and the API gateway. Hooks keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when its claims are not backed by evidence.
 
@@ -240,6 +240,23 @@ Cost: each hook call starts a JVM. Measured on the development machine (Windows 
 - **spring-tools** (Spring Tools MCP): when it is installed, the skills use it for bean, endpoint and diagnostics checks. Guardian's `verify` is lexical; `semantic` uses javac; spring-tools adds Spring-aware bean and diagnostics information.
 - Code-generating plugins such as **spring-boot-template** do not conflict. Guardian writes no code; it collects evidence.
 
+## Large repositories and token budgets
+
+Whole-repository reports (`contracts`, `endpoints`, `graph`, `deps`, `config`, …) grow with the system. Three options, available for every text report, keep them small without losing problems:
+
+```powershell
+java -jar engine/guardian.jar contracts . --budget 4000          # fit into ~4000 tokens: OK rows and inventories go first
+java -jar engine/guardian.jar hashes . > ..\guardian-manifest.txt  # before a change: SHA-256 of every file Guardian reads
+java -jar engine/guardian.jar contracts . --since ..\guardian-manifest.txt   # after it: only items touching changed files
+java -jar engine/guardian.jar graph . --stats                    # time, JVM uptime, peak heap, output size on stderr
+```
+
+Omitted items are replaced by a counted line that names their finding codes; defects, mismatches, contradictions, failures, HIGH findings, summaries and scope notes are never omitted, and `--since` keeps every defect even in unchanged files. The analysis always reads every file. Tokens are estimated as characters / 4. Measured on a synthetic 20-service repository with six planted contract breaks: `contracts` went from 18,048 to 4,000 (`--budget 4000`) or 1,222 (`--since`, one changed file) estimated tokens with all six breaks kept; `graph` from 15,924 to 318 with `--since`. Details and the benchmark: [benchmark/README.md](benchmark/README.md).
+
+## Benchmark
+
+`python benchmark/run.py` runs 125 synthetic scenarios (each defect with its corrected twin) and scores Guardian against the ground truth. Last run (`benchmark/results/latest.md`): recall 98.6%, precision 97.3%, false positive rate 3.8%, root-cause accuracy 100% (12 scenarios), 100% completion. The three misses are on documented limits: a functional (`RouterFunction`) route reported as missing, a true claim about a method inherited from a project superclass left UNVERIFIED, and a raw-log read through a shell variable (`f=logs/app.log; head "$f"`) that the hook does not catch. These scenarios are small and were written with the engine, so they measure each check on its own defect, not real-world prevalence. The Guardian off/on agent comparison is implemented but **NOT RUN**.
+
 ## Building and testing from source
 
 ```powershell
@@ -263,7 +280,9 @@ On Linux/macOS (and Git Bash): `sh engine/build.sh`. The tests need Python 3, wh
 - Test verdicts come from exit codes and runner summaries in the transcript. Edits made by shell commands, and test runs in other terminals, are not seen. `--transcript auto` picks the newest transcript of the folder, which can be another session when several are open there.
 - Report staleness uses file modification times; a checkout or copy can reset them.
 - Default caps: up to 500 log files, 200 MiB and 2 million lines per file, and 20,000 traces; up to 5,000 Java files for source scans. Results that hit a cap are marked `capped=true`.
-- The skills, agents and hooks enforce evidence discipline for the claim types above, but they do not prevent every hallucination. There is no benchmark measuring the effect yet (planned for v0.9.0).
+- The skills, agents and hooks enforce evidence discipline for the claim types above, but they do not prevent every hallucination. The benchmark measures the engine's verdicts on synthetic scenarios; the effect on an agent (Guardian off vs on) has not been measured.
+- `--budget` estimates tokens as characters / 4 and may end a little above the budget (the closing budget line); `--since` relies on file paths in the report, so a finding that names no file is always kept. Each hook call starts a JVM (about 0.2–0.3 s).
+- The hook matches commands lexically: a log path hidden behind a shell variable or inside a script (`f=app.log; head "$f"`, `./show.sh`) can still read a raw log.
 
 ## License
 

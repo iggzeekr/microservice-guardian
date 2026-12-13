@@ -1,3 +1,7 @@
+test_no_detector_passes_on_empty_output (test_benchmark.Harness.test_no_detector_passes_on_empty_output) ... ok
+test_no_real_looking_secrets_in_fixtures (test_benchmark.Harness.test_no_real_looking_secrets_in_fixtures) ... ok
+test_one_scenario_per_category_end_to_end (test_benchmark.Harness.test_one_scenario_per_category_end_to_end) ... ok
+test_size_balance_and_ids (test_benchmark.Harness.test_size_balance_and_ids) ... ok
 test_cache_in_transaction_and_stampede (test_data.DataChecks.test_cache_in_transaction_and_stampede) ... ok
 test_cache_key_collision (test_data.DataChecks.test_cache_key_collision) ... ok
 test_cache_name_unknown (test_data.DataChecks.test_cache_name_unknown) ... ok
@@ -185,8 +189,23 @@ test_reports_hallucinated_api_as_compile_error (test_semantic.SemanticTests.test
 test_resolves_hierarchy_overrides_calls_and_deprecation (test_semantic.SemanticTests.test_resolves_hierarchy_overrides_calls_and_deprecation) ... ok
 test_text_output (test_semantic.SemanticTests.test_text_output) ... ok
 test_unreadable_class_files_do_not_break_claims (test_semantic.SemanticTests.test_unreadable_class_files_do_not_break_claims) ... ok
+test_adversarial_names_cannot_hide_a_defect (test_tokens.Budget.test_adversarial_names_cannot_hide_a_defect)
+A class named like a verdict word only ever keeps more output: the defect's own block is priority 0. ... ok
+test_fits_and_keeps_the_mismatch_and_summary (test_tokens.Budget.test_fits_and_keeps_the_mismatch_and_summary) ... ok
+test_graph_findings_codes_are_listed_when_cut (test_tokens.Budget.test_graph_findings_codes_are_listed_when_cut) ... ok
+test_k_suffix (test_tokens.Budget.test_k_suffix) ... ok
+test_large_budget_changes_nothing (test_tokens.Budget.test_large_budget_changes_nothing) ... ok
+test_problems_are_never_cut (test_tokens.Budget.test_problems_are_never_cut) ... ok
+test_rejects_bad_values_and_json (test_tokens.Budget.test_rejects_bad_values_and_json) ... ok
+test_bad_manifests_fail_safe (test_tokens.Since.test_bad_manifests_fail_safe) ... ok
+test_deleted_and_new_files (test_tokens.Since.test_deleted_and_new_files) ... ok
+test_hashes_manifest_is_deterministic_and_skips_build_dirs (test_tokens.Since.test_hashes_manifest_is_deterministic_and_skips_build_dirs) ... ok
+test_since_and_budget_combine (test_tokens.Since.test_since_and_budget_combine) ... ok
+test_unchanged_client_broken_by_changed_server_is_kept (test_tokens.Since.test_unchanged_client_broken_by_changed_server_is_kept) ... ok
+test_unchanged_tree_shows_only_structure_and_summary (test_tokens.Since.test_unchanged_tree_shows_only_structure_and_summary) ... ok
+test_stats_go_to_stderr_and_stdout_is_unchanged (test_tokens.Stats.test_stats_go_to_stderr_and_stdout_is_unchanged) ... ok
 
 ----------------------------------------------------------------------
-Ran 184 tests in 78.513s
+Ran 202 tests in 91.446s
 
 OK

@@ -96,7 +96,7 @@ The data and messaging checks need annotations, fields, call sites and loop stru
 
 ## Decision: hypotheses, not verdicts, for `rca` (v0.7.0)
 
-Logs show what was written, in the order each host's clock and appender wrote it. A shared trace id and close timestamps are correlation, so `rca` never outputs a root cause: it ranks hypotheses by explicit, inspectable evidence (an error that names its failing target weighs most; an origin-type failure and the earliest timestamp less; inferred and static-graph links least), shows the contradicting evidence next to the supporting evidence, lists competing explanations and what is missing, and gives each hypothesis a confirmation step. Without a trace id nothing is LEADING. The weights are heuristics chosen to be readable, not tuned on a benchmark; that benchmark is v0.9.0 work.
+Logs show what was written, in the order each host's clock and appender wrote it. A shared trace id and close timestamps are correlation, so `rca` never outputs a root cause: it ranks hypotheses by explicit, inspectable evidence (an error that names its failing target weighs most; an origin-type failure and the earliest timestamp less; inferred and static-graph links least), shows the contradicting evidence next to the supporting evidence, lists competing explanations and what is missing, and gives each hypothesis a confirmation step. Without a trace id nothing is LEADING. The weights are heuristics chosen to be readable, not tuned on a benchmark; the v0.9.0 benchmark checks them on 12 synthetic incidents only, which is not enough to tune them.
 
 ## Decision: one graph for `graph`, `impact` and `rca` (v0.7.0)
 
@@ -109,6 +109,16 @@ A probe on the wrong port or a missing environment variable is only visible when
 ## Decision: lexical security review with code-only matching (v0.8.0)
 
 `security` runs without a JDK so that it can be used in any environment, which rules out javac trees. Each pattern match must start in code (the lexer marks comments, string contents and text blocks), injection sinks are only reported when a request-bound parameter of the same method reaches them, and every finding names one line to check. This prefers misses over false alarms and is stated as such: no finding is not proof of safety. Vulnerability data is never fetched; an OSV export can be supplied with `--advisories`, which keeps the engine offline and the result reproducible.
+
+## Decision: shrink reports, never the analysis (v0.9.0)
+
+The context window is the scarce resource, but most of a large report is OK rows. `--budget` and `--since` therefore work on the finished text report, after the full analysis: they remove whole blocks (a line and the lines indented under it), lowest priority first, and replace each run of removed blocks with a counted notice that names the finding codes. Priorities come from the verdict words the engine already prints, and anything that reports a defect, mismatch, contradiction or failure is never removed, so an optimisation cannot hide the evidence for a problem. Skipping unchanged files during analysis was rejected: a contract, graph or impact finding needs both sides of a call, and an unchanged client is exactly what a changed server breaks. For the same reason the manifest is printed, not stored: the engine stays read-only, and the user decides where the manifest lives.
+
+JVM start-up is about 0.2–0.3 s per call and dominates the hooks; class-data sharing gained ~5% in a measurement and was not adopted. The large-repository cost was in the engine itself (repeated path normalisation and nested scans in `graph`, per-file parser setup), and was fixed there.
+
+## Decision: a benchmark that can fail (v0.9.0)
+
+Every defect scenario has a corrected twin, a self-test scores every positive scenario against empty output, and harder scenarios on documented limits are kept in the totals. The agent comparison is implemented but not run without the network, so it is reported as NOT RUN rather than estimated.
 
 ## Decision: offline resolution
 
@@ -124,5 +134,5 @@ The engine never downloads artifacts or runs Maven/Gradle; that would need netwo
 | 0.6.0 | JPA/Hibernate, Redis/cache, Kafka/RabbitMQ intelligence | done |
 | 0.7.0 | Root cause correlation across services, dependency and impact analysis | done |
 | 0.8.0 | Kubernetes/OpenShift manifests, configuration precedence, security | done |
-| 0.9.0 | Incremental indexing, token budgets, hallucination benchmark (≥100 scenarios, Guardian on/off) | planned |
+| 0.9.0 | Change-based reports (file hashes), token budgets, performance, benchmark (125 scenarios; agent on/off comparison implemented, not run) | done |
 | 1.0.0 | Platform-independent packaging (CLI, MCP, other agents) | planned |

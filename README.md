@@ -4,7 +4,7 @@
 
 Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It checks the claims an AI agent makes ("all tests pass", "`OrderService.refund()` handles this", "see `PaymentClient.java:42`") against the repository and the commands the session really ran, reads logs without leaking secrets, checks that services actually agree on their APIs, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review. It reduces unsupported claims; it does not make hallucination impossible.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 184 end-to-end](https://img.shields.io/badge/tests-184%20end--to--end-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 202 end-to-end](https://img.shields.io/badge/tests-202%20end--to--end-brightgreen)
 
 ## What it does
 
@@ -81,7 +81,9 @@ java -jar engine/guardian.jar config <project> --key server.port
 java -jar engine/guardian.jar security <project> [--advisories osv.json]
 ```
 
-Add `--json` to any command for machine-readable output.
+Add `--json` to any command for machine-readable output, or `--budget <tokens>` / `--since <manifest>` to keep a large text report small without dropping any defect.
+
+A reproducible [benchmark](plugins/microservice-guardian/benchmark/README.md) of 125 synthetic scenarios scores every check against a known ground truth, misses included.
 
 ## Documentation
 

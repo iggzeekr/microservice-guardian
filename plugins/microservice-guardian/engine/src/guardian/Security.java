@@ -52,6 +52,13 @@ final class Security {
     Infra infra;
     int configFiles, buildFiles;
 
+    private static final Map<String, Pattern> PATTERNS = new java.util.HashMap<>();
+
+    /** Compiled once per regex: most patterns run once per file, and per request parameter inside every handler. */
+    static Pattern re(String regex) { return PATTERNS.computeIfAbsent(regex, Pattern::compile); }
+
+    static Pattern re(String regex, int flags) { return PATTERNS.computeIfAbsent(flags + ":" + regex, k -> Pattern.compile(regex, flags)); }
+
     private Security(Path root, Charset fallback) { this.root = root; this.fallback = fallback; }
 
     private void add(String sev, String kind, String code, String where, String message, String evidence, String fix) {
@@ -100,28 +107,28 @@ final class Security {
 
     private void springSecurity(Src s) {
         String c = s.code;
-        Matcher m = Pattern.compile("(?:requestMatchers|antMatchers|mvcMatchers|pathMatchers)\\s*\\(\\s*\"/\\*\\*\"\\s*\\)\\s*\\.\\s*permitAll\\s*\\(|anyRequest\\s*\\(\\s*\\)\\s*\\.\\s*permitAll\\s*\\(|anyExchange\\s*\\(\\s*\\)\\s*\\.\\s*permitAll\\s*\\(").matcher(c);
+        Matcher m = re("(?:requestMatchers|antMatchers|mvcMatchers|pathMatchers)\\s*\\(\\s*\"/\\*\\*\"\\s*\\)\\s*\\.\\s*permitAll\\s*\\(|anyRequest\\s*\\(\\s*\\)\\s*\\.\\s*permitAll\\s*\\(|anyExchange\\s*\\(\\s*\\)\\s*\\.\\s*permitAll\\s*\\(").matcher(c);
         while (find(m, s))
             add("HIGH", "RISK", "SEC_PERMIT_ALL", s.where(m.start()), "the security filter chain permits every request (" + m.group().replaceAll("\\s+", "") + "): endpoints not matched earlier in the chain are public",
                     s.text(m.start()), "end the chain with anyRequest().authenticated() and list public paths explicitly");
-        if (find(Pattern.compile("\\bcsrf\\s*\\(\\s*(?:\\w+\\s*->\\s*\\w+\\s*\\.\\s*disable\\s*\\(|AbstractHttpConfigurer\\s*::\\s*disable)|\\.csrf\\s*\\(\\s*\\)\\s*\\.\\s*disable\\s*\\(").matcher(c), s)) {
-            Matcher d = Pattern.compile("csrf").matcher(c);
+        if (find(re("\\bcsrf\\s*\\(\\s*(?:\\w+\\s*->\\s*\\w+\\s*\\.\\s*disable\\s*\\(|AbstractHttpConfigurer\\s*::\\s*disable)|\\.csrf\\s*\\(\\s*\\)\\s*\\.\\s*disable\\s*\\(").matcher(c), s)) {
+            Matcher d = re("csrf").matcher(c);
             find(d, s);
             boolean stateless = c.contains("SessionCreationPolicy.STATELESS") || c.contains("oauth2ResourceServer") || c.contains("NoOpServerSecurityContextRepository");
-            boolean formLogin = find(Pattern.compile("\\bformLogin\\s*\\(").matcher(c), s);
+            boolean formLogin = find(re("\\bformLogin\\s*\\(").matcher(c), s);
             if (!stateless || formLogin)
                 add("MEDIUM", "RISK", "SEC_CSRF_DISABLED", s.where(d.start()), "CSRF protection is disabled" + (formLogin ? " while form login (session cookies) is used" : " and the chain is not declared stateless")
                         + ": a browser that holds the session cookie can be made to send state-changing requests", s.text(d.start()),
                         "keep CSRF enabled for cookie sessions, or make the API stateless (SessionCreationPolicy.STATELESS, bearer tokens)");
         }
-        m = Pattern.compile("\\bNoOpPasswordEncoder\\b").matcher(c);
+        m = re("\\bNoOpPasswordEncoder\\b").matcher(c);
         if (find(m, s)) add("HIGH", "DEFECT", "SEC_PLAINTEXT_PASSWORDS", s.where(m.start()), "NoOpPasswordEncoder stores and compares passwords in plain text", s.text(m.start()), "use PasswordEncoderFactories.createDelegatingPasswordEncoder() or BCryptPasswordEncoder");
-        m = Pattern.compile("\"\\{noop}[^\"]*\"").matcher(c);
+        m = re("\"\\{noop}[^\"]*\"").matcher(c);
         if (find(m, s)) add("MEDIUM", "RISK", "SEC_PLAINTEXT_PASSWORDS", s.where(m.start()), "a {noop} password is hard-coded: plain-text credentials in source", "{noop} password (value hidden)", "load users from a store with hashed passwords; keep in-memory users to tests");
-        m = Pattern.compile("(?:EndpointRequest\\s*\\.\\s*toAnyEndpoint\\s*\\(\\s*\\)|\"/actuator/\\*\\*\")\\s*\\)\\s*\\.\\s*permitAll").matcher(c);
+        m = re("(?:EndpointRequest\\s*\\.\\s*toAnyEndpoint\\s*\\(\\s*\\)|\"/actuator/\\*\\*\")\\s*\\)\\s*\\.\\s*permitAll").matcher(c);
         if (find(m, s)) add("HIGH", "RISK", "SEC_ACTUATOR_PUBLIC", s.where(m.start()), "every actuator endpoint is public: with env, heapdump, loggers or threaddump exposed this leaks secrets and allows changes", s.text(m.start()),
                 "permit only health (and info) publicly: EndpointRequest.to(HealthEndpoint.class)");
-        m = Pattern.compile("\\bweb\\s*\\(\\s*\\)\\s*\\.\\s*ignoring\\s*\\(\\s*\\)\\s*\\.\\s*(?:requestMatchers|antMatchers)\\s*\\(\\s*\"/\\*\\*\"").matcher(c);
+        m = re("\\bweb\\s*\\(\\s*\\)\\s*\\.\\s*ignoring\\s*\\(\\s*\\)\\s*\\.\\s*(?:requestMatchers|antMatchers)\\s*\\(\\s*\"/\\*\\*\"").matcher(c);
         if (find(m, s)) add("HIGH", "RISK", "SEC_PERMIT_ALL", s.where(m.start()), "WebSecurityCustomizer ignores /**: Spring Security does not run at all", s.text(m.start()), "remove the ignoring() of /**");
     }
 
@@ -129,7 +136,7 @@ final class Security {
 
     private void cors(Src s) {
         String c = s.code;
-        Matcher co = Pattern.compile("@CrossOrigin\\s*\\(([^)]*)\\)").matcher(c);
+        Matcher co = re("@CrossOrigin\\s*\\(([^)]*)\\)").matcher(c);
         while (find(co, s)) {
             String a = co.group(1);
             boolean cred = a.matches("(?s).*allowCredentials\\s*=\\s*\"true\".*");
@@ -138,11 +145,11 @@ final class Security {
             if (cred && star) corsDefect(s, co.start());
             else if (cred && patternStar) corsPatterns(s, co.start());
         }
-        boolean cred = find(Pattern.compile("(?:allowCredentials|setAllowCredentials)\\s*\\(\\s*(?:true|Boolean\\.TRUE)\\s*\\)").matcher(c), s);
+        boolean cred = find(re("(?:allowCredentials|setAllowCredentials)\\s*\\(\\s*(?:true|Boolean\\.TRUE)\\s*\\)").matcher(c), s);
         if (!cred) return;
-        Matcher star = Pattern.compile("(?:allowedOrigins|addAllowedOrigin|setAllowedOrigins)\\s*\\(\\s*(?:List\\.of\\s*\\(|Arrays\\.asList\\s*\\(|Collections\\.singletonList\\s*\\()?\\s*\"\\*\"").matcher(c);
+        Matcher star = re("(?:allowedOrigins|addAllowedOrigin|setAllowedOrigins)\\s*\\(\\s*(?:List\\.of\\s*\\(|Arrays\\.asList\\s*\\(|Collections\\.singletonList\\s*\\()?\\s*\"\\*\"").matcher(c);
         if (find(star, s)) corsDefect(s, star.start());
-        Matcher pat = Pattern.compile("(?:allowedOriginPatterns|addAllowedOriginPattern|setAllowedOriginPatterns)\\s*\\(\\s*(?:List\\.of\\s*\\(|Arrays\\.asList\\s*\\()?\\s*\"(?:\\*|https?://\\*)\"").matcher(c);
+        Matcher pat = re("(?:allowedOriginPatterns|addAllowedOriginPattern|setAllowedOriginPatterns)\\s*\\(\\s*(?:List\\.of\\s*\\(|Arrays\\.asList\\s*\\()?\\s*\"(?:\\*|https?://\\*)\"").matcher(c);
         if (find(pat, s)) corsPatterns(s, pat.start());
     }
 
@@ -199,14 +206,14 @@ final class Security {
 
     private void injection(Src s) {
         // SQL built by concatenation or formatting, anywhere (also outside handlers)
-        Matcher q = Pattern.compile("\\b(createQuery|createNativeQuery|query|queryForObject|queryForList|queryForMap|queryForRowSet|update|batchUpdate|execute|executeQuery|executeUpdate|executeLargeUpdate|prepareStatement|addBatch)\\s*\\(").matcher(s.bare);
+        Matcher q = re("\\b(createQuery|createNativeQuery|query|queryForObject|queryForList|queryForMap|queryForRowSet|update|batchUpdate|execute|executeQuery|executeUpdate|executeLargeUpdate|prepareStatement|addBatch)\\s*\\(").matcher(s.bare);
         while (q.find()) {
             int open = q.end() - 1, close = closeParen(s.bare, open);
             if (close >= s.code.length()) continue;
             String arg = s.code.substring(open + 1, close);
             String firstArg = firstArgument(s.bare.substring(open + 1, close), arg);
-            if (!Pattern.compile("(?i)\"\\s*(select|update|delete|insert|merge|with|call|exec)\\b|\\b(where|from|order\\s+by|values)\\b[^\"]*\"").matcher(firstArg).find()) continue;
-            boolean concat = Pattern.compile("\"\\s*\\+\\s*(?!\")[\\w(]|[\\w)]\\s*\\+\\s*\"").matcher(firstArg).find() || firstArg.contains("String.format(") || firstArg.contains(".formatted(");
+            if (!re("(?i)\"\\s*(select|update|delete|insert|merge|with|call|exec)\\b|\\b(where|from|order\\s+by|values)\\b[^\"]*\"").matcher(firstArg).find()) continue;
+            boolean concat = re("\"\\s*\\+\\s*(?!\")[\\w(]|[\\w)]\\s*\\+\\s*\"").matcher(firstArg).find() || firstArg.contains("String.format(") || firstArg.contains(".formatted(");
             if (!concat) continue;
             add("HIGH", "RISK", "SEC_SQL_CONCATENATION", s.where(q.start()), q.group(1) + "(...) gets SQL built by string concatenation or formatting: a value that reaches it from a request can change the query (SQL injection)",
                     s.text(q.start()), "use bind parameters (?, :name, setParameter) and whitelist identifiers such as sort columns");
@@ -245,7 +252,7 @@ final class Security {
     }
 
     private void sink(Src s, int base, String body, String regex, String sev, String code, String message, String fix) {
-        Matcher m = Pattern.compile(regex).matcher(body);
+        Matcher m = re(regex).matcher(body);
         if (find(m, s, base)) add(sev, "RISK", code, s.where(base + m.start()), message, s.text(base + m.start()), fix);
     }
 
@@ -261,21 +268,21 @@ final class Security {
         if (c.contains("org.yaml.snakeyaml")) once(s, "\\bnew\\s+Yaml\\s*\\(\\s*\\)", "MEDIUM", "SEC_YAML_UNSAFE_LOAD", "SnakeYAML new Yaml() can create arbitrary types from tags in SnakeYAML before 2.0",
                 "use new Yaml(new SafeConstructor(new LoaderOptions())) or SnakeYAML 2.x");
         for (String f : List.of("DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "SchemaFactory")) {
-            if (!find(Pattern.compile("\\b" + f + "\\s*\\.\\s*new(?:Default)?(?:Instance|Factory)\\s*\\(").matcher(c), s)) continue;
+            if (!find(re("\\b" + f + "\\s*\\.\\s*new(?:Default)?(?:Instance|Factory)\\s*\\(").matcher(c), s)) continue;
             if (c.contains("disallow-doctype-decl") || c.contains("FEATURE_SECURE_PROCESSING") || c.contains("SUPPORT_DTD") || c.contains("ACCESS_EXTERNAL_DTD") || c.contains("external-general-entities")) continue;
             once(s, "\\b" + f + "\\s*\\.\\s*new(?:Default)?(?:Instance|Factory)\\s*\\(", "MEDIUM", "SEC_XXE", f + " is created without disabling DTDs or external entities: XML input can read local files or reach internal hosts (XXE)",
                     "set disallow-doctype-decl (or SUPPORT_DTD=false / ACCESS_EXTERNAL_DTD=\"\") on the factory");
         }
         once(s, "\\b(?:NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|TrustAllStrategy|InsecureTrustManagerFactory|TrustSelfSignedStrategy)\\b|setHostnameVerifier\\s*\\(\\s*\\(\\s*\\w+\\s*,\\s*\\w+\\s*\\)\\s*->\\s*true",
                 "HIGH", "SEC_TLS_VERIFICATION_DISABLED", "TLS certificate or host-name verification is disabled: anyone on the network path can impersonate the server", "trust only the CA you need (a trust store), keep host-name verification on");
-        Matcher tm = Pattern.compile("void\\s+checkServerTrusted\\s*\\([^)]*\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{\\s*}").matcher(s.bare);
+        Matcher tm = re("void\\s+checkServerTrusted\\s*\\([^)]*\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{\\s*}").matcher(s.bare);
         if (tm.find()) add("HIGH", "RISK", "SEC_TLS_VERIFICATION_DISABLED", s.where(tm.start()), "an X509TrustManager accepts every server certificate (empty checkServerTrusted)", s.text(tm.start()), "use the default trust manager with a trust store that holds your CA");
-        Matcher r = Pattern.compile("\\b(\\w+)\\s*=\\s*(?:new\\s+Random\\s*\\(|\\(\\w+\\)\\s*\\(?\\s*Math\\s*\\.\\s*random\\s*\\(|Math\\s*\\.\\s*random\\s*\\(|ThreadLocalRandom\\s*\\.\\s*current\\s*\\(\\s*\\)\\s*\\.\\s*next)").matcher(c);
+        Matcher r = re("\\b(\\w+)\\s*=\\s*(?:new\\s+Random\\s*\\(|\\(\\w+\\)\\s*\\(?\\s*Math\\s*\\.\\s*random\\s*\\(|Math\\s*\\.\\s*random\\s*\\(|ThreadLocalRandom\\s*\\.\\s*current\\s*\\(\\s*\\)\\s*\\.\\s*next)").matcher(c);
         while (find(r, s)) if (r.group(1).matches("(?i).*(token|otp|code|password|secret|salt|nonce|key|session|reset|verification|pin).*"))
             add("MEDIUM", "RISK", "SEC_WEAK_RANDOM", s.where(r.start()), "'" + r.group(1) + "' comes from a predictable random generator (java.util.Random/Math.random): tokens and codes can be guessed", s.text(r.start()), "use SecureRandom");
-        Matcher h = Pattern.compile("MessageDigest\\s*\\.\\s*getInstance\\s*\\(\\s*\"(MD5|SHA-?1|MD2)\"").matcher(c);
+        Matcher h = re("MessageDigest\\s*\\.\\s*getInstance\\s*\\(\\s*\"(MD5|SHA-?1|MD2)\"").matcher(c);
         while (find(h, s)) {
-            boolean pw = find(Pattern.compile("(?i)password|passwd|credential").matcher(c), s);
+            boolean pw = find(re("(?i)password|passwd|credential").matcher(c), s);
             add(pw ? "HIGH" : "LOW", "RISK", "SEC_WEAK_HASH", s.where(h.start()), h.group(1) + " is broken for collision resistance" + (pw ? " and, in a file that handles passwords, far too fast to store them" : ""), s.text(h.start()),
                     pw ? "hash passwords with BCrypt, SCrypt or Argon2 (Spring Security PasswordEncoder)" : "use SHA-256 or better where integrity matters");
         }
@@ -284,7 +291,7 @@ final class Security {
     }
 
     private void once(Src s, String regex, String sev, String code, String message, String fix) {
-        Matcher m = Pattern.compile(regex).matcher(s.code);
+        Matcher m = re(regex).matcher(s.code);
         if (find(m, s)) add(sev, "RISK", code, s.where(m.start()), message, s.text(m.start()), fix);
     }
 
@@ -292,7 +299,7 @@ final class Security {
 
     private void hardcoded(Src s) {
         String c = s.code;
-        Matcher m = Pattern.compile("\\b(?:String|char\\s*\\[\\s*]|var|final|static)\\s+(?:final\\s+)?(?:String\\s+)?(\\w+)\\s*=\\s*\"([^\"\\\\]{8,})\"").matcher(c);
+        Matcher m = re("\\b(?:String|char\\s*\\[\\s*]|var|final|static)\\s+(?:final\\s+)?(?:String\\s+)?(\\w+)\\s*=\\s*\"([^\"\\\\]{8,})\"").matcher(c);
         while (find(m, s)) {
             String name = m.group(1), v = m.group(2);
             if (!SECRET_IDENT.matcher(name).matches() || name.matches("(?i).*(header|param|field|property|prop|key_?name|prefix|path|url|uri|endpoint|label|message|msg|regex|pattern|format|attr|column|claim|type|cookie_?name)$")) continue;
@@ -300,14 +307,14 @@ final class Security {
             add("HIGH", "DEFECT", "SEC_HARDCODED_SECRET", s.where(m.start()), "'" + name + "' is a hard-coded secret in source code: everyone with repository access (and every build artifact) has it",
                     name + " (string literal, " + v.length() + " chars, value hidden)", "read it from configuration backed by a secret store (${...}) and rotate the committed value");
         }
-        Matcher v = Pattern.compile("@Value\\s*\\(\\s*\"\\$\\{([\\w.-]+):([^}\"]{6,})}\"\\s*\\)").matcher(c);
+        Matcher v = re("@Value\\s*\\(\\s*\"\\$\\{([\\w.-]+):([^}\"]{6,})}\"\\s*\\)").matcher(c);
         while (find(v, s)) {
             String leaf = v.group(1).substring(v.group(1).lastIndexOf('.') + 1);
             if (SECRET_IDENT.matcher(leaf.replace("-", "")).matches() && !v.group(2).contains("${"))
                 add("HIGH", "DEFECT", "SEC_HARDCODED_SECRET", s.where(v.start()), "@Value(\"${" + v.group(1) + ":...}\") has a secret default: when the property is missing the application silently runs with the committed value",
                         v.group(1) + " default hidden (" + v.group(2).length() + " chars)", "remove the default so startup fails without the secret");
         }
-        Matcher j = Pattern.compile("(?:hmacShaKeyFor|HMAC256|HMAC384|HMAC512|signWith\\s*\\(\\s*SignatureAlgorithm\\s*\\.\\s*\\w+\\s*,|SecretKeySpec)\\s*\\(?\\s*\"([^\"]{6,})\"").matcher(c);
+        Matcher j = re("(?:hmacShaKeyFor|HMAC256|HMAC384|HMAC512|signWith\\s*\\(\\s*SignatureAlgorithm\\s*\\.\\s*\\w+\\s*,|SecretKeySpec)\\s*\\(?\\s*\"([^\"]{6,})\"").matcher(c);
         while (find(j, s))
             add("HIGH", "DEFECT", "SEC_HARDCODED_SECRET", s.where(j.start()), "a JWT/HMAC signing key is a string literal: anyone with the source can forge tokens", "signing key hidden (" + j.group(1).length() + " chars)",
                     "load the key from a secret store and rotate it");
@@ -316,12 +323,12 @@ final class Security {
     // ------------------------------------------------------------------ secrets in logs
 
     private void logging(Src s) {
-        Matcher m = Pattern.compile("\\b(?:log|logger|LOG|LOGGER|Log)\\s*\\.\\s*(?:trace|debug|info|warn|error)\\s*\\(").matcher(s.bare);
+        Matcher m = re("\\b(?:log|logger|LOG|LOGGER|Log)\\s*\\.\\s*(?:trace|debug|info|warn|error)\\s*\\(").matcher(s.bare);
         while (m.find()) {
             int open = m.end() - 1, close = closeParen(s.bare, open);
             if (close >= s.bare.length()) continue;
             String args = s.bare.substring(open + 1, close);   // string contents blanked: only identifiers remain
-            Matcher id = Pattern.compile("\\b(get)?(\\w*(?:[Pp]assword|[Pp]asswd|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey|[Cc]vv|[Pp]in[Cc]ode|[Cc]ard[Nn]umber|[Pp]an|[Ii]ban|[Tt]ckn|[Aa]uthorization))\\b(?!\\s*\\()?").matcher(args);
+            Matcher id = re("\\b(get)?(\\w*(?:[Pp]assword|[Pp]asswd|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey|[Cc]vv|[Pp]in[Cc]ode|[Cc]ard[Nn]umber|[Pp]an|[Ii]ban|[Tt]ckn|[Aa]uthorization))\\b(?!\\s*\\()?").matcher(args);
             while (id.find()) {
                 String n = id.group(2);
                 if (n.matches("(?i).*(expir|valid|length|count|type|status|id|name|header|reset|exception|error|policy|strength|encoder|holder|repository|service|endpoint|uri|url|path)$|is\\w+|has\\w+")) continue;
@@ -346,7 +353,7 @@ final class Security {
         for (Src s : sources) for (Path g : gateways) if (s.path.startsWith(g)) gatewayCode.append(s.code).append('\n');
         for (Src s : sources) {
             if (gateways.stream().anyMatch(s.path::startsWith)) continue;
-            Matcher m = Pattern.compile("(?:@RequestHeader\\s*\\(\\s*(?:(?:value|name)\\s*=\\s*)?|getHeader\\s*\\(\\s*|getFirst\\s*\\(\\s*)" + IDENTITY_HEADER.pattern()).matcher(s.code);
+            Matcher m = re("(?:@RequestHeader\\s*\\(\\s*(?:(?:value|name)\\s*=\\s*)?|getHeader\\s*\\(\\s*|getFirst\\s*\\(\\s*)" + IDENTITY_HEADER.pattern()).matcher(s.code);
             if (!find(m, s)) continue;
             String header = m.group(1);
             ConfigModel.Module mod = null;
@@ -358,7 +365,7 @@ final class Security {
                 continue;
             }
             String filters = String.join("\n", gatewayFilters.values()) + gatewayCode;
-            boolean stripped = Pattern.compile("(?i)RemoveRequestHeader\\s*=\\s*" + Pattern.quote(header) + "|SetRequestHeader\\s*=\\s*" + Pattern.quote(header) + "|\\.(?:remove|set|setRequestHeader|removeRequestHeader)\\s*\\(\\s*\"" + Pattern.quote(header) + "\"|headers\\s*\\(\\s*\\w+\\s*->\\s*\\w+\\s*\\.\\s*(?:set|remove)\\s*\\(\\s*\"" + Pattern.quote(header) + "\"").matcher(filters).find();
+            boolean stripped = re("(?i)RemoveRequestHeader\\s*=\\s*" + Pattern.quote(header) + "|SetRequestHeader\\s*=\\s*" + Pattern.quote(header) + "|\\.(?:remove|set|setRequestHeader|removeRequestHeader)\\s*\\(\\s*\"" + Pattern.quote(header) + "\"|headers\\s*\\(\\s*\\w+\\s*->\\s*\\w+\\s*\\.\\s*(?:set|remove)\\s*\\(\\s*\"" + Pattern.quote(header) + "\"").matcher(filters).find();
             if (!stripped)
                 add("HIGH", "RISK", "SEC_GATEWAY_FORWARDS_IDENTITY_HEADER", s.where(m.start()), "the service trusts the " + header + " header, but the gateway does not remove or overwrite an incoming " + header
                         + ": a client can send its own value through the gateway and act as another user", s.text(m.start()),
@@ -435,7 +442,7 @@ final class Security {
             byte[] k = p.toString().endsWith(".xml") ? Lexer.classifyConfig(text, "x.xml") : Lexer.classify(text);
             String code = Lexer.stripComments(text, k);
             int[] lines = Lexer.lineStarts(code);
-            Matcher h = Pattern.compile("(?:<url>\\s*|url\\s*[=(]?\\s*(?:uri\\s*\\(\\s*)?[\"']|maven\\s*\\(\\s*[\"']|setUrl\\s*\\(\\s*[\"'])(http://[^<\"'\\s]+)").matcher(code);
+            Matcher h = re("(?:<url>\\s*|url\\s*[=(]?\\s*(?:uri\\s*\\(\\s*)?[\"']|maven\\s*\\(\\s*[\"']|setUrl\\s*\\(\\s*[\"'])(http://[^<\"'\\s]+)").matcher(code);
             while (h.find()) {
                 String url = h.group(1);
                 if (url.matches("http://(localhost|127\\.0\\.0\\.1)[:/].*") || url.startsWith("http://maven.apache.org/POM") || url.startsWith("http://www.w3.org")) continue;
@@ -446,9 +453,9 @@ final class Security {
                         url, "use the repository's https:// URL");
             }
             if (p.getFileName().toString().equals("pom.xml")) {
-                Matcher proj = Pattern.compile("<version>([^<]+)</version>").matcher(code.replaceAll("(?s)<parent>.*?</parent>", "").replaceAll("(?s)<dependencies>.*", ""));
+                Matcher proj = re("<version>([^<]+)</version>").matcher(code.replaceAll("(?s)<parent>.*?</parent>", "").replaceAll("(?s)<dependencies>.*", ""));
                 boolean projSnapshot = proj.find() && proj.group(1).endsWith("-SNAPSHOT");
-                Matcher snap = Pattern.compile("<dependency>(?:(?!</dependency>).)*?<artifactId>([^<]+)</artifactId>(?:(?!</dependency>).)*?<version>([^<]*-SNAPSHOT)</version>", Pattern.DOTALL).matcher(code);
+                Matcher snap = re("<dependency>(?:(?!</dependency>).)*?<artifactId>([^<]+)</artifactId>(?:(?!</dependency>).)*?<version>([^<]*-SNAPSHOT)</version>", Pattern.DOTALL).matcher(code);
                 while (snap.find()) if (!projSnapshot)
                     add("LOW", "RISK", "SEC_SNAPSHOT_DEPENDENCY", rel + ":" + Lexer.lineOf(lines, snap.start()), "release build depends on " + snap.group(1) + ":" + snap.group(2) + ": a SNAPSHOT can change under the same version, so the shipped code is not reproducible",
                             snap.group(1) + ":" + snap.group(2), "depend on a released version");

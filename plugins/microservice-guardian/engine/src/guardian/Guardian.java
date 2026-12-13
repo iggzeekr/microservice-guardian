@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.8.0";
+    static final String VERSION = "0.9.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -42,10 +42,14 @@ public final class Guardian {
             "  java -jar guardian.jar security <dir> [--advisories <osv.json>] [--json] [--fail-on high|medium|low]   (lexical; offline)",
             "  java -jar guardian.jar config <dir> [--profile p1,p2] [--key spring.key] [--json]   (effective configuration per deployment)",
             "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
-            "  java -jar guardian.jar version");
+            "  java -jar guardian.jar version",
+            "  java -jar guardian.jar hashes <dir>   (SHA-256 manifest of the files Guardian reads, on stdout; redirect it to a file for --since)",
+            "  text reports also take: [--budget <tokens>] fit into an estimated token budget, never cutting defects or mismatches;",
+            "    [--since <manifest>] show only items that reference files changed since the manifest (every file is still analysed);",
+            "    [--stats] wall time, JVM uptime, peak heap and output size on stderr");
 
-    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale", "--tree", "--allow-processors");
-    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls", "--format", "--base", "--changed", "--project", "--profile", "--key", "--advisories");
+    private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale", "--tree", "--allow-processors", "--stats");
+    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls", "--format", "--base", "--changed", "--project", "--profile", "--key", "--advisories", "--budget", "--since");
 
     private Guardian() {}
 
@@ -82,10 +86,40 @@ public final class Guardian {
         }
         boolean json = opt.containsKey("--json");
         Charset fallback = opt.containsKey("--charset") ? Charset.forName(opt.get("--charset")) : TextFiles.defaultFallback();
+        boolean shaping = opt.containsKey("--budget") || opt.containsKey("--since");
+        if (shaping && (json || Set.of("hook", "version", "hashes").contains(cmd)))
+            throw new IllegalArgumentException("--budget and --since shape text reports; they do not apply to --json, hook, version or hashes");
+        int tokens = opt.containsKey("--budget") ? Budget.parse(opt.get("--budget")) : 0;
+        Manifest.Diff since = null;
+        if (opt.containsKey("--since")) {
+            if (pos.isEmpty()) throw new IllegalArgumentException("--since needs the command's <dir>");
+            since = Manifest.diff(dir(pos.get(0)), Path.of(opt.get("--since")).toAbsolutePath().normalize());
+        }
+        boolean stats = opt.containsKey("--stats");
+        if (!shaping && !stats) return dispatch(cmd, pos, opt, json, fallback, out);
+        long t0 = System.nanoTime();
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        int code;
+        try (PrintStream cap = new PrintStream(buf, true, StandardCharsets.UTF_8)) {
+            code = dispatch(cmd, pos, opt, json, fallback, cap);
+        }
+        String text = buf.toString(StandardCharsets.UTF_8);
+        String shown = since != null ? Budget.since(text, since.changed(), since.unchanged(), since.deleted()) : text;
+        if (tokens > 0) shown = Budget.apply(shown, tokens);
+        out.print(shown);
+        if (!shown.isEmpty() && !shown.endsWith("\n")) out.println();
+        if (stats) Stats.print(cmd, (System.nanoTime() - t0) / 1_000_000, text, shown, System.err);
+        return code;
+    }
+
+    private static int dispatch(String cmd, List<String> pos, Map<String, String> opt, boolean json, Charset fallback, PrintStream out) throws IOException {
         switch (cmd) {
             case "version":
                 out.println("microservice-guardian engine " + VERSION);
                 return 0;
+            case "hashes":
+                if (pos.size() != 1) throw new IllegalArgumentException("hashes needs <dir>");
+                return Manifest.print(dir(pos.get(0)), out);
             case "hook":
                 return Hook.run(System.in, out);
             case "logs": {

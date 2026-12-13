@@ -346,7 +346,7 @@ class Audit(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def test_version_and_usage(self):
-        self.assertIn('0.8.0', out('version'))
+        self.assertIn('0.9.0', out('version'))
         p = run('nope', check=False)
         self.assertEqual(p.returncode, 2)
         self.assertIn('Usage', p.stderr)

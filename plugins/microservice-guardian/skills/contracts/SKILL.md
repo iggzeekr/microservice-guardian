@@ -12,6 +12,8 @@ java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" contracts "<root>" [--json
 java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" endpoints "<root>" [--json]
 ```
 
+Large repositories: when the text report would be long (hundreds of clients or endpoints), add `--budget 4000` (an estimated token budget) and, for a change review, `--since "<manifest>"` with a manifest made before the change (`hashes "<root>" > <file outside the repository>`). Both only drop OK rows, inventories and lower-priority findings, and say how many and which codes; defects, mismatches and summaries are never dropped. Rerun without them (or with `--json`) when you need an omitted item.
+
 How a client's target service is found, in order: the host of its resolved `url` (k8s/compose service name or `lb://name`), the port of that URL matched to a module's `server.port`, then the Feign `name`/`value` matched to `spring.application.name` or the module folder. Placeholders are resolved from every module's `application.properties|yml` using their defaults; environment variables are not read. When no target can be found, the client is compared with every service and the output says so.
 
 Statuses:

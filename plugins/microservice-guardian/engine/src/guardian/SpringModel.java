@@ -547,6 +547,15 @@ final class SpringModel {
 
     java.util.Collection<Module> modules() { return modules.values(); }
 
+    /** An annotation attribute of a type, unresolved (constants are evaluated, placeholders are not). */
+    String attr(TypeInfo t, String annotation, String... names) {
+        Ann a = t.anns.get(annotation);
+        return a == null ? null : attrString(a, names);
+    }
+
+    /** Resolves ${...} with the given module's configuration first, then any module's, then the default. */
+    String resolveIn(String v, Module m) { return resolve(v, m, 0); }
+
     List<TypeInfo> types() { return types; }
 
     Path root() { return root; }

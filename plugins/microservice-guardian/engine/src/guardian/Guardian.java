@@ -16,7 +16,7 @@ import java.util.Set;
 
 /** Command-line entry point. Local and read-only: no network access, no file writes, no model calls. */
 public final class Guardian {
-    static final String VERSION = "0.6.0";
+    static final String VERSION = "0.7.0";
 
     static final String USAGE = String.join(System.lineSeparator(),
             "Usage:",
@@ -33,12 +33,16 @@ public final class Guardian {
             "  java -jar guardian.jar semantic <dir> [--module <name>] [--type <Name>] [--calls <Type.method>] [--allow-processors] [--json] [--fail-on errors|deprecations]",
             "                                       (needs a JDK; javac attribution, nothing is written)",
             "  java -jar guardian.jar data <dir> [--json] [--fail-on high|medium|low]",
+            "  java -jar guardian.jar rca <logs-dir> [--project <source-dir>] [--trace <id>] [--json]",
+            "  java -jar guardian.jar graph <dir> [--format text|json|mermaid] [--fail-on high|medium|low]",
+            "  java -jar guardian.jar impact <dir> [--base <older checkout>] [--changed <Type.method,Type,file,GET /path,topic:x,config.key>]",
+            "                                       [--format text|json|mermaid] [--fail-on breaking|potentially-breaking]",
             "                                       (JPA, transactions, cache, Kafka/RabbitMQ; needs a JDK; parse only)",
             "  java -jar guardian.jar hook        (Claude Code hook for PreToolUse, PostToolUse and Stop; reads the event JSON on stdin)",
             "  java -jar guardian.jar version");
 
     private static final Set<String> FLAGS = Set.of("--json", "--fail-on-mismatch", "--fail-on-stale", "--tree", "--allow-processors");
-    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls");
+    private static final Set<String> VALUED = Set.of("--trace", "--charset", "--fail-on", "--text-file", "--transcript", "--module", "--type", "--calls", "--format", "--base", "--changed", "--project");
 
     private Guardian() {}
 
@@ -118,6 +122,15 @@ public final class Guardian {
                 if (pos.size() != 1) throw new IllegalArgumentException("semantic needs <dir>");
                 return Semantic.command(dir(pos.get(0)), opt.get("--module"), opt.get("--type"), opt.get("--calls"), opt.containsKey("--allow-processors"),
                         opt.containsKey("--charset") ? fallback : null, json, opt.get("--fail-on"), out);
+            case "impact":
+                if (pos.size() != 1) throw new IllegalArgumentException("impact needs <dir>");
+                return Impact.command(dir(pos.get(0)), opt.get("--base"), opt.get("--changed"), fallback, json, opt.get("--format"), opt.get("--fail-on"), out);
+            case "rca":
+                if (pos.size() != 1) throw new IllegalArgumentException("rca needs <logs-dir>");
+                return RootCause.command(dir(pos.get(0)), opt.get("--project"), opt.get("--trace"), fallback, json, out);
+            case "graph":
+                if (pos.size() != 1) throw new IllegalArgumentException("graph needs <dir>");
+                return ServiceGraph.command(dir(pos.get(0)), fallback, json, opt.get("--format"), opt.get("--fail-on"), out);
             case "data":
                 if (pos.size() != 1) throw new IllegalArgumentException("data needs <dir>");
                 return DataIntel.command(dir(pos.get(0)), fallback, json, opt.get("--fail-on"), out);

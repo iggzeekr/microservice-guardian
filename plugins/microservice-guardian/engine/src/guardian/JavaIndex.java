@@ -496,8 +496,10 @@ final class JavaIndex {
     }
 
     /** Resolves `${key}` and `${key:default}` with the module's configuration; null when it stays unresolved. */
-    String placeholders(String s, Path module) {
-        if (s == null) return null;
+    String placeholders(String s, Path module) { return placeholders(s, module, 0); }
+
+    private String placeholders(String s, Path module, int depth) {
+        if (s == null || depth > 8) return null;
         ModuleConfig cfg = configs.get(module);
         StringBuilder b = new StringBuilder();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\$\\{([^}:]+)(?::([^}]*))?}").matcher(s);
@@ -506,6 +508,7 @@ final class JavaIndex {
             b.append(s, last, m.start());
             String v = cfg == null ? null : cfg.get(m.group(1));
             if (v == null) v = m.group(2);
+            if (v != null && v.contains("${")) v = placeholders(v, module, depth + 1);
             if (v == null) return null;
             b.append(v);
             last = m.end();
@@ -539,10 +542,48 @@ final class JavaIndex {
                     c.props.putIfAbsent(e.getKey(), e.getValue());
                     c.where.putIfAbsent(Claims.canonicalKey(e.getKey()), TextFiles.rel(root, f) + ":" + keyLine(lines, e.getKey()));
                 }
+                if (yaml) try {
+                    // list items (gateway routes, predicates, filters) as indexed keys, which the line-based reader skips
+                    for (MiniYaml.Node doc : MiniYaml.parseAll(String.join("\n", lines))) for (MiniYaml.Entry e : MiniYaml.flatten(doc)) {
+                        if (!e.key().contains("[") || e.value() == null) continue;
+                        c.props.putIfAbsent(e.key(), e.value());
+                        c.where.putIfAbsent(Claims.canonicalKey(e.key()), TextFiles.rel(root, f) + ":" + e.line());
+                    }
+                } catch (RuntimeException malformed) { /* keep what the line-based reader found */ }
             }
+            imports(c, mod);
             for (String b : List.of("pom.xml", "build.gradle", "build.gradle.kts")) {
                 Path p = mod.resolve(b);
                 if (Files.isRegularFile(p) && Files.size(p) < 5_000_000) c.buildText.add(TextFiles.readAll(p, StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    /**
+     * spring.config.import=classpath:x.properties: the file is looked up in this module's resources, then in every other
+     * module's (a library module on the classpath). Imported values override the importing file, as in Spring Boot.
+     */
+    private void imports(ModuleConfig c, Path mod) throws IOException {
+        String imp = c.get("spring.config.import");
+        if (imp == null) return;
+        for (String raw : imp.split(",")) {
+            String x = raw.strip().replaceFirst("^optional:", "");
+            if (!x.startsWith("classpath:")) continue;
+            String rel = x.substring("classpath:".length()).replaceFirst("^/", "");
+            if (!rel.matches("[\\w./-]+\\.(properties|ya?ml)") || rel.contains("..")) continue;
+            List<Path> candidates = new ArrayList<>();
+            candidates.add(mod.resolve("src/main/resources").resolve(rel));
+            for (Type t : types) { Path p = t.module.resolve("src/main/resources").resolve(rel); if (!candidates.contains(p)) candidates.add(p); }
+            for (Path f : candidates) {
+                if (!Files.isRegularFile(f) || Files.size(f) > 5_000_000) continue;
+                List<String> lines = List.of(TextFiles.readAll(f, StandardCharsets.UTF_8).split("\\r?\\n", -1));
+                Map<String, String> kv = new LinkedHashMap<>();
+                if (rel.endsWith(".properties")) SpringModel.loadProperties(lines, kv); else SpringModel.loadYaml(lines, kv);
+                for (Map.Entry<String, String> e : kv.entrySet()) {
+                    c.props.put(e.getKey(), e.getValue());
+                    c.where.put(Claims.canonicalKey(e.getKey()), TextFiles.rel(root, f) + ":" + keyLine(lines, e.getKey()));
+                }
+                break;
             }
         }
     }

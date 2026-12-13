@@ -4,13 +4,14 @@
 
 Guardian gives Claude a small, deterministic engine to lean on instead of guessing. It checks the claims an AI agent makes ("all tests pass", "`OrderService.refund()` handles this", "see `PaymentClient.java:42`") against the repository and the commands the session really ran, reads logs without leaking secrets, checks that services actually agree on their APIs, and audits a whole system for the mistakes that only show up in Docker, in production, or in a security review. It reduces unsupported claims; it does not make hallucination impossible.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 123 end-to-end](https://img.shields.io/badge/tests-123%20end--to--end-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Java 17+](https://img.shields.io/badge/java-17%2B-orange) ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen) ![Tests: 146 end-to-end](https://img.shields.io/badge/tests-146%20end--to--end-brightgreen)
 
 ## What it does
 
 | | |
 |---|---|
-| 🔍 **Diagnose** | Scans logs with secrets masked, groups errors, finds the real root cause (the last `Caused by`) and the first app frame, and lines up one request across services by trace ID. |
+| 🔍 **Diagnose** | Scans logs with secrets masked, groups errors, finds the real root cause (the last `Caused by`) and the first app frame, and lines up one request across services by trace ID. Ranks competing root-cause hypotheses across services with the evidence for and against each, what is missing, and how to confirm it — never a verdict from correlation alone. |
+| 🕸️ **Impact** | Maps which service calls which (Feign, REST clients, Kafka, RabbitMQ, gateway routes) as text, JSON or Mermaid, flags call cycles, timeout budgets and gateway rewrites that hit no endpoint, and tells you which services a change breaks: moved endpoints, removed DTO fields, renamed topics, deleted config keys. |
 | 🤝 **Contracts** | Matches every OpenFeign / `@HttpExchange` client to the controller it calls: HTTP method, full path, request body, required parameters. Catches 404s and 405s before they happen. |
 | 🛡️ **Audit** | Finds Compose services with no Dockerfile, `localhost` settings a container can't use, hard-coded hosts, plain-text secrets, remote calls inside `@Transactional`, and sensitive endpoints the gateway exposes without a role check. |
 | ✅ **Verify** | Marks every claim in a draft SUPPORTED, CONTRADICTED or UNVERIFIED: classes, methods, `file:line`, endpoints, config keys, dependencies, quoted tool output and test/build results, with `file:line` or the command and exit code as evidence. |
@@ -19,7 +20,7 @@ Guardian gives Claude a small, deterministic engine to lean on instead of guessi
 | 🧪 **Tests** | Reads the test and build commands the session ran (exit codes, runner summaries, exit codes hidden by pipes, filtered runs, edits made afterwards) and JUnit XML reports (failed, skipped, stale). |
 | 🚧 **Hooks** | Keep raw logs out of the conversation, attach a verdict to every test run, and send an answer back once when it claims passing tests without a fresh run or names code that does not exist. |
 
-Everything runs locally and read-only: no network calls, no file writes, no model calls. The only requirement is Java 17+ (a JDK for the optional `semantic` and `data` commands).
+Everything runs locally and read-only: no network calls, no file writes, no model calls. The only requirement is Java 17+ (a JDK for the optional `semantic`, `data`, `graph` and `impact` commands).
 
 ## Install
 
@@ -71,6 +72,9 @@ java -jar engine/guardian.jar tests . --fail-on-stale
 java -jar engine/guardian.jar deps <project> --fail-on medium
 java -jar engine/guardian.jar semantic <project> --calls OrderService.refund
 java -jar engine/guardian.jar data <project> --fail-on high
+java -jar engine/guardian.jar rca examples/demo
+java -jar engine/guardian.jar graph <project> --format mermaid
+java -jar engine/guardian.jar impact <project> --base <older-checkout> --fail-on breaking
 ```
 
 Add `--json` to any command for machine-readable output.

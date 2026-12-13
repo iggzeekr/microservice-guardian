@@ -60,6 +60,10 @@ final class LogScanner {
 
     static final class Event {
         String file, loc, service, level, trace, ts, head, outer, root, rootMsg = "", appFrame, rawWhat;
+        String span, idKind, thread;                          // idKind: trace, correlation or request
+        final List<String> chain = new ArrayList<>();         // exception types, outermost first
+        final List<String> chainLines = new ArrayList<>();    // the line of each chain element (message included)
+        String firstFrame;
         Long ms;
         boolean isEvent, zoneless;
         List<String> stack;
@@ -96,6 +100,26 @@ final class LogScanner {
     private int scanned, records, events, omitted, noTs, zoneless, eventsNoTrace;
     private long order;
     private boolean capped, tracesCapped;
+    /** Receives every analysed record (events and context lines), for root-cause analysis. */
+    java.util.function.Consumer<Event> sink;
+
+    /** Reads the logs under root and hands every analysed record to the sink, in file order. Returns scan facts. */
+    static Map<String, Object> collect(Path root, Charset fallback, java.util.function.Consumer<Event> sink) throws IOException {
+        LogScanner s = new LogScanner(root, null, fallback);
+        s.sink = sink;
+        TextFiles.Scan scan = TextFiles.scan(root, LogScanner::isLogName, false, MAX_FILES);
+        for (Path p : scan.files()) s.file(p);
+        Map<String, Object> facts = new LinkedHashMap<>();
+        facts.put("files", s.scanned);
+        facts.put("records", s.records);
+        facts.put("withoutTimestamp", s.noTs);
+        facts.put("zonelessTimestamps", s.zoneless);
+        facts.put("capped", scan.capped() || s.capped);
+        facts.put("unreadable", s.unreadable);
+        facts.put("tooLarge", s.tooLarge);
+        facts.put("charsets", s.charsets);
+        return facts;
+    }
 
     private LogScanner(Path root, String filter, Charset fallback) {
         this.root = root;
@@ -215,6 +239,7 @@ final class LogScanner {
         if (e.ts == null) noTs++;
         else if (e.zoneless) zoneless++;
         if (e.trace != null && (filter == null || filter.equals(e.trace))) index(e);
+        if (sink != null) { sink.accept(e); return; }
         if (!e.isEvent) return;
         if (filter != null && !filter.equals(e.trace)) return;
         events++;
@@ -256,8 +281,12 @@ final class LogScanner {
                 e.ts = String.valueOf(tv);
                 parseTime(e, e.ts);
             }
-            e.trace = Json.str(f, "traceid", "trace_id", "trace.id", "mdc.traceid", "mdc.trace_id", "context.traceid", "correlationid",
-                    "correlation_id", "mdc.correlationid", "x-b3-traceid", "dd.trace_id", "requestid", "request_id");
+            e.trace = Json.str(f, "traceid", "trace_id", "trace.id", "mdc.traceid", "mdc.trace_id", "context.traceid", "x-b3-traceid", "dd.trace_id");
+            e.idKind = e.trace == null ? null : "trace";
+            if (e.trace == null) { e.trace = Json.str(f, "correlationid", "correlation_id", "mdc.correlationid"); if (e.trace != null) e.idKind = "correlation"; }
+            if (e.trace == null) { e.trace = Json.str(f, "requestid", "request_id", "mdc.requestid"); if (e.trace != null) e.idKind = "request"; }
+            e.span = Json.str(f, "spanid", "span_id", "span.id", "mdc.spanid", "mdc.span_id", "x-b3-spanid");
+            e.thread = Json.str(f, "thread", "thread_name", "threadname", "logger.thread_name", "process.thread.name");
             String svc = Json.str(f, "service", "service.name", "servicename", "service_name", "app", "application", "appname", "app_name",
                     "spring.application.name", "mdc.service");
             if (svc != null && !svc.isBlank()) e.service = svc;
@@ -283,9 +312,13 @@ final class LogScanner {
                 if (dm.find() && dm.start() < 40) { e.ts = dm.group(); e.ms = dmyMs(dm); e.zoneless = true; }
             }
             e.trace = traceFrom(h);
+            e.idKind = idKind(h, e.trace);
+            e.span = spanFrom(h);
+            e.thread = threadFrom(h);
             Matcher sm = TRACE_SLEUTH.matcher(h);
             if (sm.find()) {
-                if (e.trace == null) e.trace = sm.group(2);
+                if (e.trace == null) { e.trace = sm.group(2); e.idKind = "trace"; }
+                if (e.span == null) e.span = sm.group(3);
                 e.service = sm.group(1);
             }
             message = h;
@@ -297,28 +330,30 @@ final class LogScanner {
         String rootLine = null;
         int frames = 0;
         String hx = exType(message);
-        if (hx != null) { chain.add(hx); rootLine = message; }
+        if (hx != null) { chain.add(hx); rootLine = message; e.chainLines.add(Redactor.shorten(message, 300)); }
         for (String raw : stack) {
             String st = raw.strip();
             if (st.startsWith("at ")) {
+                if (frames == 0) e.firstFrame = Redactor.shorten(st.substring(3), 200);
                 frames++;
                 if (e.appFrame == null && isAppFrame(st.substring(3))) e.appFrame = Redactor.shorten(st.substring(3), 200);
                 continue;
             }
             if (st.startsWith("Caused by:")) {
                 String t = exType(st);
-                if (t != null) { chain.add(t); rootLine = st; }
+                if (t != null) { chain.add(t); rootLine = st; e.chainLines.add(Redactor.shorten(st, 300)); }
                 continue;
             }
             if (frames == 0) {
                 Matcher m = EX.matcher(st);
                 if (m.lookingAt()) {
                     String t = simple(m);
-                    if (chain.isEmpty() || !chain.get(chain.size() - 1).equals(t)) chain.add(t);
+                    if (chain.isEmpty() || !chain.get(chain.size() - 1).equals(t)) { chain.add(t); e.chainLines.add(Redactor.shorten(st, 300)); }
                     rootLine = st;
                 }
             }
         }
+        e.chain.addAll(chain);
         if (!chain.isEmpty()) {
             e.outer = chain.get(0);
             e.root = chain.get(chain.size() - 1);
@@ -391,6 +426,39 @@ final class LogScanner {
         m = TRACE_BOOT.matcher(h);
         if (m.find()) return m.group(1);
         return null;
+    }
+
+    static final Pattern KV_KIND = Pattern.compile("(?i)\\b(trace[_.-]?id|x-b3-traceid|traceparent|correlation[_-]?id|request[_-]?id)\\s*[\"']?\\s*[:=]");
+    static final Pattern SPAN_KV = Pattern.compile("(?i)\\b(?:span[_.-]?id|x-b3-spanid)\\s*[\"']?\\s*[:=]\\s*[\"']?([0-9a-f]{8,32})");
+    static final Pattern TRACEPARENT_SPAN = Pattern.compile("(?i)traceparent\\s*[\"']?\\s*[:=]\\s*[\"']?[0-9a-f]{2}-[0-9a-f]{32}-([0-9a-f]{16})");
+    static final Pattern THREAD_BOOT = Pattern.compile("---\\s+(?:\\[[^\\]]*\\]\\s+)*?\\[\\s*([^\\[\\]]+?)\\s*\\]\\s+[\\w$.]+\\s*:");
+    static final Pattern THREAD_LOGBACK = Pattern.compile("^\\S*\\s*\\S*\\s*\\[([^\\[\\]]{1,80})\\]\\s+(?:FATAL|ERROR|WARN|INFO|DEBUG|TRACE)\\b");
+
+    /** Which kind of id was found: a distributed trace id, or an application correlation / request id. */
+    static String idKind(String h, String id) {
+        if (id == null) return null;
+        Matcher m = KV_KIND.matcher(h);
+        if (m.find()) {
+            String k = m.group(1).toLowerCase(Locale.ROOT);
+            return k.startsWith("correlation") ? "correlation" : k.startsWith("request") ? "request" : "trace";
+        }
+        return "trace";
+    }
+
+    static String spanFrom(String h) {
+        Matcher m = TRACEPARENT_SPAN.matcher(h);
+        if (m.find()) return m.group(1);
+        m = SPAN_KV.matcher(h);
+        if (m.find()) return m.group(1);
+        m = TRACE_BOOT.matcher(h);
+        return m.find() ? m.group(2) : null;
+    }
+
+    static String threadFrom(String h) {
+        Matcher m = THREAD_BOOT.matcher(h);
+        if (m.find()) return m.group(1);
+        m = THREAD_LOGBACK.matcher(h);
+        return m.find() ? m.group(1) : null;
     }
 
     static String exType(String s) {

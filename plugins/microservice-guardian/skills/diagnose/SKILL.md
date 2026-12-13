@@ -19,9 +19,19 @@ If `${CLAUDE_PLUGIN_ROOT}` does not expand in the shell, use the plugin's instal
 
 The report gives you, per event group: level, service, outer exception -> **root cause** (last `Caused by`), first application stack frame, first/last time, trace IDs and `file:line` samples; then **per-trace timelines** across services in timestamp order with the earliest ERROR marked; then **evidence gaps** (missing timestamps, zone-less timestamps, events without trace IDs, fallback charsets).
 
+Then build the cross-service picture:
+
+```
+java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" rca "<log-dir>" [--project "<repo-root>"] [--trace <id>] [--json]
+```
+
+`rca` groups errors into incidents (by trace, correlation or request id; by a 60 s window when there is none, which it marks as the weakest basis), classifies each error with a knowledge base (database pool/lock/constraint/schema, ORA- and PostgreSQL codes, Hibernate/JPA, Redis, Kafka, RabbitMQ, Spring Security/TLS, class-version and configuration failures, JVM resources, serialization, validation, timeouts, network, circuit breakers, downstream 4xx/5xx) as an **origin** failure or a **propagated** one, and links services when an error names its target (`[503] during [GET] to [http://inventory/...]`, `Connection refused: host:port`). It then ranks **competing hypotheses** (LEADING / POSSIBLE / UNLIKELY) with supporting and contradicting evidence, competing explanations inside the suspected service, and the checks or reproduction that would confirm each. It also reports timing and clock skew, asynchronous threads, spans, retries/timeouts/circuit breakers, duplicate and log-and-rethrow entries, and **missing evidence**. With `--project` it uses the static service graph for links no error names, and shows the configured timeouts and retries of the failing edges (needs a JDK).
+
+LEADING means best supported by these logs, not confirmed. Never report it as the root cause without the confirmation step it lists.
+
 ## 2. Read the code where the evidence points
 
-Open the `first app frame` locations and the handlers named in the stack. For errors between services (FeignException 404/405/400, `Read timed out`, connection refused) also run the contract check:
+Open the `first app frame` locations and the handlers named in the stack. For the dependency picture around the failure, `graph "<repos-root>" --format mermaid` (see the impact skill). For errors between services (FeignException 404/405/400, `Read timed out`, connection refused) also run the contract check:
 
 ```
 java -jar "${CLAUDE_PLUGIN_ROOT}/engine/guardian.jar" contracts "<repos-root>"

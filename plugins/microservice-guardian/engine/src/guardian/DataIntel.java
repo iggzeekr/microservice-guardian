@@ -1306,9 +1306,14 @@ final class DataIntel {
             if (!ix.parseErrors.isEmpty()) out.println("Parse errors (files partly analysed): " + ix.parseErrors.size());
             out.println(NOTE);
         }
+        return failCode(failOn, d.findings.stream().map(f -> f.sev().ordinal()).toList());
+    }
+
+    /** Exit code for --fail-on high|medium|low over severity ordinals (0 = HIGH, 1 = MEDIUM, 2 = LOW). */
+    static int failCode(String failOn, List<Integer> severities) {
         if (failOn == null) return 0;
         int limit = switch (failOn.toLowerCase(Locale.ROOT)) { case "high" -> 0; case "medium" -> 1; case "low" -> 2; default -> throw new IllegalArgumentException("--fail-on must be high, medium or low"); };
-        for (Finding f : d.findings) if (f.sev().ordinal() <= limit) return 1;
+        for (int s : severities) if (s <= limit) return 1;
         return 0;
     }
 }

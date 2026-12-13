@@ -2,6 +2,24 @@
 
 All notable changes to Microservice Guardian. Versions follow the roadmap in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 0.7.0 — Root cause and impact analysis
+
+### Added
+- `graph <dir>`: service dependency graph from javac parse trees and configuration. Services are modules with `@SpringBootApplication`, controllers, or a configured application name, port or gateway route; libraries are not services. Synchronous edges from OpenFeign and `@HttpExchange` clients (attributed to the services that inject them, through library holder types; target from the resolved `url` or the client name; only operations the caller invokes), RestClient/RestTemplate/WebClient literal and `@Value` URLs, and Spring Cloud Gateway routes (`Path`, `StripPrefix`, `PrefixPath`, `RewritePath` simulated against the target's endpoints). Asynchronous edges from Kafka and RabbitMQ producers and consumers. Findings: `SYNC_CYCLE`, `TIMEOUT_BUDGET`, `CALL_WITHOUT_TIMEOUT`, `CALL_WITHOUT_CIRCUIT_BREAKER`, `RETRY_AMPLIFICATION`, `SHARED_DATABASE` (RISK) and `GATEWAY_ROUTE_NO_ENDPOINT` (DEFECT). Every unresolved client, URL, route or topic is listed. `--format text|json|mermaid`, `--fail-on high|medium|low`; exit code 4 without a JDK.
+- `impact <dir> --base <older checkout> | --changed <items>`: endpoint, DTO, event, configuration, method and graph differences classified BREAKING / POTENTIALLY_BREAKING / COMPATIBLE / CHANGED, with the consumers each change affects; changed methods followed through callers to endpoints and listeners, across services through Feign clients, and to event consumers. `--fail-on breaking|potentially-breaking`, `--format text|json|mermaid` (affected services highlighted).
+- `rca <logs> [--project <dir>] [--trace <id>]`: incidents by trace, correlation or request id (or a 60 s window, marked weakest), a knowledge base of Java/Spring failure signatures (origin vs. propagated), cross-service links from the targets errors name, competing hypotheses (LEADING / POSSIBLE / UNLIKELY) with supporting and contradicting evidence, competing explanations and confirmation steps, evidence strategies for OpenFeign, Hibernate/JPA, HikariCP, Oracle, PostgreSQL, Redis, Kafka, RabbitMQ, Spring Security, JVM and Resilience4j, timing and clock-skew checks, asynchronous threads, spans, retries/timeouts/circuit breakers, duplicates and missing evidence. With `--project`, the static graph supplies links no error names and the configured timeouts of failing edges.
+- Log records now carry span id, thread, id kind (trace / correlation / request) and the exception chain lines.
+- `impact` skill; `diagnose` skill and `log-analyst` agent use `rca`.
+- 23 new end-to-end tests (`engine/tests/test_impact.py`): a five-service synthetic system with a gateway and a corrected twin that must give no graph finding, mutations for every BREAKING class, a self-comparison that must give no change, cross-service propagation, and log scenarios (Feign 503 over an Oracle deadlock, clock skew, no ids, async thread with correlation id, INFO-only logs, `--project`).
+
+### Changed
+- Module configuration also reads `spring.config.import=[optional:]classpath:` property and YAML files (own module first, then other modules' resources) and resolves nested `${…}` placeholders (depth 8).
+- YAML list items (gateway routes, predicates, filters) are kept as indexed keys.
+- Masking is idempotent: an already masked value (`[REDACTED]`, `[EMAIL]`, …) is not masked again, which removed a stray `]` when text was masked twice.
+
+### Not changed
+- No network access, no file writes, no model calls, no third-party dependencies, MIT license. Existing commands and their output are unchanged.
+
 ## 0.6.0 — Spring data and messaging intelligence
 
 ### Added

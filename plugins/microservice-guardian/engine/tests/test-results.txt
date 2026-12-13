@@ -106,6 +106,29 @@ test_no_reports_and_gradle_layout (test_evidence.TestReportsTests.test_no_report
 test_passed_failed_and_skipped (test_evidence.TestReportsTests.test_passed_failed_and_skipped) ... ok
 test_stale_reports (test_evidence.TestReportsTests.test_stale_reports) ... ok
 test_xxe_is_not_resolved (test_evidence.TestReportsTests.test_xxe_is_not_resolved) ... ok
+test_clean_twin_has_no_findings (test_impact.Graph.test_clean_twin_has_no_findings) ... ok
+test_edges_of_every_kind (test_impact.Graph.test_edges_of_every_kind) ... ok
+test_findings (test_impact.Graph.test_findings) ... ok
+test_mermaid_and_fail_on (test_impact.Graph.test_mermaid_and_fail_on) ... ok
+test_services_and_libraries (test_impact.Graph.test_services_and_libraries) ... ok
+test_text_output (test_impact.Graph.test_text_output) ... ok
+test_unresolved_is_listed_not_guessed (test_impact.Graph.test_unresolved_is_listed_not_guessed) ... ok
+test_changed_method_propagates_across_services (test_impact.Impact.test_changed_method_propagates_across_services) ... ok
+test_changed_topic_and_unknown_item (test_impact.Impact.test_changed_topic_and_unknown_item) ... ok
+test_compatible_additions (test_impact.Impact.test_compatible_additions) ... ok
+test_identical_trees_have_no_changes (test_impact.Impact.test_identical_trees_have_no_changes) ... ok
+test_moved_endpoint_and_added_required_parameter (test_impact.Impact.test_moved_endpoint_and_added_required_parameter) ... ok
+test_needs_base_or_changed (test_impact.Impact.test_needs_base_or_changed) ... ok
+test_removed_response_field_reaches_the_caller (test_impact.Impact.test_removed_response_field_reaches_the_caller) ... ok
+test_renamed_topic_and_removed_config_key (test_impact.Impact.test_renamed_topic_and_removed_config_key) ... ok
+test_async_thread_span_and_correlation_id (test_impact.RootCauseTests.test_async_thread_span_and_correlation_id) ... ok
+test_clock_skew_when_answer_precedes_the_failure (test_impact.RootCauseTests.test_clock_skew_when_answer_precedes_the_failure) ... ok
+test_demo_chain_database_pool_behind_two_timeouts (test_impact.RootCauseTests.test_demo_chain_database_pool_behind_two_timeouts) ... ok
+test_feign_reference_links_caller_to_oracle_deadlock (test_impact.RootCauseTests.test_feign_reference_links_caller_to_oracle_deadlock) ... ok
+test_info_only_logs_have_no_incident (test_impact.RootCauseTests.test_info_only_logs_have_no_incident) ... ok
+test_project_graph_supplies_the_unnamed_downstream (test_impact.RootCauseTests.test_project_graph_supplies_the_unnamed_downstream) ... ok
+test_trace_filter (test_impact.RootCauseTests.test_trace_filter) ... ok
+test_without_ids_only_time_window_and_no_leading (test_impact.RootCauseTests.test_without_ids_only_time_window_and_no_leading) ... ok
 test_findings (test_semantic.BuildModelTests.test_findings) ... ok
 test_gradle_declared_dependencies (test_semantic.BuildModelTests.test_gradle_declared_dependencies) ... ok
 test_missing_parent_suppresses_missing_version (test_semantic.BuildModelTests.test_missing_parent_suppresses_missing_version) ... ok
@@ -126,6 +149,6 @@ test_text_output (test_semantic.SemanticTests.test_text_output) ... ok
 test_unreadable_class_files_do_not_break_claims (test_semantic.SemanticTests.test_unreadable_class_files_do_not_break_claims) ... ok
 
 ----------------------------------------------------------------------
-Ran 123 tests in 48.006s
+Ran 146 tests in 97.579s
 
 OK

@@ -16,7 +16,7 @@ final class Redactor {
     private static final Pattern KEY_NAME = Pattern.compile("(?i)(?:" + SECRET_KEY + ")");
     private static final Pattern PRIVATE_KEY = Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)");
     private static final Pattern URL_CRED = Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://[^\\s:/@]+:)[^\\s@/]+@");
-    private static final Pattern KEYED = Pattern.compile("(?i)(?<![\\w.-])([\"']?(?:" + SECRET_KEY + ")[\"']?\\s*[:=]\\s*)"
+    private static final Pattern KEYED = Pattern.compile("(?i)(?<![\\w.-])([\"']?(?:" + SECRET_KEY + ")[\"']?\\s*[:=]\\s*)(?!\\[(?:REDACTED|EMAIL|JWT|CARD|IBAN|TCKN|PRIVATE_KEY)\\])"
             + "(?:\"[^\"]*\"|'[^']*'|(?:Bearer|Basic|Digest)\\s+[^\\s,;\"']+|[^\\s,;&\"'}\\]]+)");
     private static final Pattern BEARER = Pattern.compile("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]{8,}");
     private static final Pattern JWT = Pattern.compile("\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]+");
